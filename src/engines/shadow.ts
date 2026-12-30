@@ -166,6 +166,36 @@ function arcContains(start: number, end: number, azimuth: number): boolean {
   return azimuth >= start || azimuth <= end; // arc crosses the 0°/360° boundary
 }
 
+/**
+ * Metres from the terrace to a footprint's wall in the direction of the sun.
+ * When the sun only grazes the building (penumbra), the nearest corner.
+ */
+function wallDistance(
+  terrace: { lat: number; lng: number },
+  poly: [number, number][],
+  azimuth: number,
+): number {
+  const sx = Math.sin(azimuth * DEG);
+  const sy = Math.cos(azimuth * DEG);
+  let hit = Infinity;
+  let corner = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const [aLat, aLng] = poly[i]!;
+    const [bLat, bLng] = poly[(i + 1) % poly.length]!;
+    const ax = (aLng - terrace.lng) * METRES_PER_DEG_LNG;
+    const ay = (aLat - terrace.lat) * METRES_PER_DEG_LAT;
+    const ex = (bLng - terrace.lng) * METRES_PER_DEG_LNG - ax;
+    const ey = (bLat - terrace.lat) * METRES_PER_DEG_LAT - ay;
+    corner = Math.min(corner, Math.hypot(ax, ay));
+    const det = sx * ey - sy * ex;
+    if (Math.abs(det) < 1e-9) continue;
+    const along = (ax * ey - ay * ex) / det;
+    const edge = (ax * sy - ay * sx) / det;
+    if (along > 0 && edge >= 0 && edge <= 1) hit = Math.min(hit, along);
+  }
+  return hit < Infinity ? hit : corner;
+}
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 export function shadowLength(buildingHeight: number, sunAltitude: number): number {
@@ -182,12 +212,17 @@ export function shadowDirection(sunAzimuth: number): number {
  * terrace's vantage by the most-blocking nearby building. Caller
  * multiplies the sun score by `1 - k * coverage` for whatever
  * `k` matches their dynamic-range needs (we use 0.85 in scoring.ts).
+ *
+ * `atSeat`: the position is where the tables are (see Terrace.seat), not a map
+ * pin inside the building. Then the venue's own building shades it too, and
+ * heights are measured from the wall facing the sun instead of the centroid.
  */
 export function shadowCoverage(
   terrace: { lat: number; lng: number },
   buildings: Building[],
   sunAltitude: number,
   sunAzimuth: number,
+  atSeat = false,
 ): number {
   if (sunAltitude <= 0) return 1;
   if (buildings.length === 0) return 0;
@@ -198,10 +233,12 @@ export function shadowCoverage(
     const dx = (building.lng - terrace.lng) * METRES_PER_DEG_LNG;
     const dy = (building.lat - terrace.lat) * METRES_PER_DEG_LAT;
     const distance = Math.sqrt(dx * dx + dy * dy);
-    if (distance > MAX_DISTANCE_M || distance < MIN_DISTANCE_M) continue;
+    const exact = atSeat && building.poly != null && building.poly.length >= 3;
+    if (distance > MAX_DISTANCE_M || (!exact && distance < MIN_DISTANCE_M)) continue;
 
     // Apparent height of the building's roofline as seen from the terrace.
-    const angularHeight = Math.atan2(building.height, distance) * RAD;
+    const toWall = exact ? wallDistance(terrace, building.poly!, sunAzimuth) : distance;
+    const angularHeight = Math.atan2(building.height, toWall) * RAD;
     const heightRatio = angularHeight / sunAltitude;
     if (heightRatio < HEIGHT_RATIO_FLOOR) continue;
 

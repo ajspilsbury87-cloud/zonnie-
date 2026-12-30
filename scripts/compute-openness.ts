@@ -44,18 +44,19 @@ const CANYON_DEG = 45;           // mean horizon at which openness bottoms out
 interface B { lat: number; lng: number; height: number; width?: number }
 
 const terraces = JSON.parse(readFileSync(TERRACES_PATH, 'utf8')) as Array<
-  Record<string, unknown> & { id: number; lat: number; lng: number }
+  Record<string, unknown> & { id: number; lat: number; lng: number; seat?: { lat: number; lng: number } }
 >;
 const buildings = JSON.parse(readFileSync(BUILDINGS_PATH, 'utf8')) as Record<string, B[]>;
 
 const values: number[] = [];
 for (const t of terraces) {
   const nearby = buildings[String(t.id)] ?? [];
+  const at = t.seat ?? t; // where the tables are, when known
   const horizon = new Array<number>(BINS).fill(0);
 
   for (const b of nearby) {
-    const dx = (b.lng - t.lng) * M_PER_DEG_LNG;
-    const dy = (b.lat - t.lat) * M_PER_DEG_LAT;
+    const dx = (b.lng - at.lng) * M_PER_DEG_LNG;
+    const dy = (b.lat - at.lat) * M_PER_DEG_LAT;
     const dist = Math.hypot(dx, dy);
     if (dist < MIN_DIST_M || dist > MAX_DIST_M) continue;
 
