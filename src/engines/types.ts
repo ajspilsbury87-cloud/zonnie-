@@ -14,8 +14,13 @@ export type CoordSource = 'places_api' | 'manual' | 'estimated';
 export interface Terrace {
   id: number;
   name: string;
+  /** Map pin. Often inside the venue's building; shade is measured from `seat`. */
   lat: number;
   lng: number;
+  /** Where the tables are, set by scripts/place-terraces.py. */
+  seat?: { lat: number; lng: number };
+  /** City terrace permit, street side of the building, or placed by hand. */
+  seatSource?: 'permit' | 'street' | 'manual';
   area: string;
   facing: Facing;
   capacity: Capacity;
@@ -168,6 +173,8 @@ export interface Tree {
   /** Metres — height of crown base above ground. When set, only the crown
    *  (height - trunkHeight) blocks the sun; the bare trunk is transparent. */
   trunkHeight?: number;
+  /** Keeps its leaves in winter (conifers, holly, …). Absent = loses them. */
+  evergreen?: boolean;
 }
 
 export interface SunPosition {

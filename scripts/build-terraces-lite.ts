@@ -70,6 +70,7 @@ interface TerraceFull {
   lat: number;
   lng: number;
   openness?: number;
+  seat?: { lat: number; lng: number };
   googleRating?: number;
   googleReviewCount?: number;
   // All other fields are intentionally un-typed here — we strip them.
@@ -107,6 +108,7 @@ function computeHourlySnapshot(terrace: TerraceFull): number[] {
     lng: terrace.lng,
     facing: terrace.facing as Parameters<typeof computeSunScore>[0]['facing'],
     openness: typeof terrace.openness === 'number' ? terrace.openness : undefined,
+    seat: terrace.seat,
   };
 
   const h: number[] = [];

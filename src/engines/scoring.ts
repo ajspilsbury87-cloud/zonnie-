@@ -14,7 +14,7 @@
 
 import { fromZonedTime } from 'date-fns-tz';
 import { solarPosition } from './solar';
-import { shadowCoverage, treeShadowCoverage } from './shadow';
+import { deciduousOpacity, shadowCoverage, treeShadowCoverage } from './shadow';
 import { bandForScore } from './bands';
 import type {
   Building,
@@ -160,7 +160,7 @@ export function amsterdamLocalToUtc(dateStr: string, hour: number): Date {
 /**
  * Compute the sun score for a single terrace at a given local Amsterdam date/hour.
  *
- * @param terrace          Terrace (only lat/lng/facing/openness are read)
+ * @param terrace          Terrace (only lat/lng/seat/facing/openness are read)
  * @param hour             Hour of day in Amsterdam local time (fractional, e.g. 14.5)
  * @param dateStr          Date in 'YYYY-MM-DD' (interpreted as Amsterdam local)
  * @param weatherProfile   sunny | partlyCloudy | cloudy | overcast
@@ -169,7 +169,7 @@ export function amsterdamLocalToUtc(dateStr: string, hour: number): Date {
  * @param trees            Nearby trees from the Bomenkaart dataset (default: []).
  */
 export function computeSunScore(
-  terrace: Pick<Terrace, 'lat' | 'lng' | 'facing' | 'openness'>,
+  terrace: Pick<Terrace, 'lat' | 'lng' | 'facing' | 'openness' | 'seat'>,
   hour: number,
   dateStr: string,
   weatherProfile: WeatherProfile,
@@ -282,9 +282,13 @@ export function computeSunScore(
     // "in shadow → ×0.15, else ×1.0" cliff that produced bimodal score
     // distributions. Building and tree coverage are combined with Math.max
     // (the sun is either visible or it isn't — shadows don't stack).
-    const buildingCoverage = shadowCoverage(terrace, buildings, sun.altitude, sun.azimuth);
+    // Measured from the tables when we know where they are, else from the pin.
+    const spot = terrace.seat ?? terrace;
+    const buildingCoverage = shadowCoverage(
+      spot, buildings, sun.altitude, sun.azimuth, terrace.seat != null,
+    );
     const treeCoverage = trees.length > 0
-      ? treeShadowCoverage(terrace, trees, sun.altitude, sun.azimuth)
+      ? treeShadowCoverage(spot, trees, sun.altitude, sun.azimuth, deciduousOpacity(dateStr))
       : 0;
     coverage = Math.max(buildingCoverage, treeCoverage);
     score *= 1 - 0.85 * coverage;
@@ -350,7 +354,9 @@ export function computeSunScore(
         // +40% gives enough spread that a SW-facing terrace (diff ~10–20°) reads
         // clearly brighter than a W-facing one (diff ~50–60°) on a sunny afternoon.
         score *= 1 + (1 - facingDiff / 90) * 0.40;
-      } else {
+      } else if (terrace.seat == null) {
+        // Only without a seat position: with one, shadowCoverage already
+        // measures the host building's shadow, so this would count it twice.
         // Sun is behind the terrace: the host building's own shadow falls
         // over the seating area, reducing score. Smooth linear ramp from
         // ×1.0 at 90° down to ×0.5 at 180°.
@@ -434,7 +440,7 @@ export function computeSunScore(
  * per terrace per call. Returns 0 if `toHour < fromHour` (caller should clamp).
  */
 export function computeRangeScore(
-  terrace: Pick<Terrace, 'lat' | 'lng' | 'facing' | 'openness'>,
+  terrace: Pick<Terrace, 'lat' | 'lng' | 'facing' | 'openness' | 'seat'>,
   fromHour: number,
   toHour: number,
   dateStr: string,

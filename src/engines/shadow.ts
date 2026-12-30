@@ -166,6 +166,36 @@ function arcContains(start: number, end: number, azimuth: number): boolean {
   return azimuth >= start || azimuth <= end; // arc crosses the 0°/360° boundary
 }
 
+/**
+ * Metres from the terrace to a footprint's wall in the direction of the sun.
+ * When the sun only grazes the building (penumbra), the nearest corner.
+ */
+function wallDistance(
+  terrace: { lat: number; lng: number },
+  poly: [number, number][],
+  azimuth: number,
+): number {
+  const sx = Math.sin(azimuth * DEG);
+  const sy = Math.cos(azimuth * DEG);
+  let hit = Infinity;
+  let corner = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const [aLat, aLng] = poly[i]!;
+    const [bLat, bLng] = poly[(i + 1) % poly.length]!;
+    const ax = (aLng - terrace.lng) * METRES_PER_DEG_LNG;
+    const ay = (aLat - terrace.lat) * METRES_PER_DEG_LAT;
+    const ex = (bLng - terrace.lng) * METRES_PER_DEG_LNG - ax;
+    const ey = (bLat - terrace.lat) * METRES_PER_DEG_LAT - ay;
+    corner = Math.min(corner, Math.hypot(ax, ay));
+    const det = sx * ey - sy * ex;
+    if (Math.abs(det) < 1e-9) continue;
+    const along = (ax * ey - ay * ex) / det;
+    const edge = (ax * sy - ay * sx) / det;
+    if (along > 0 && edge >= 0 && edge <= 1) hit = Math.min(hit, along);
+  }
+  return hit < Infinity ? hit : corner;
+}
+
 // ── Public API ────────────────────────────────────────────────────────────────
 
 export function shadowLength(buildingHeight: number, sunAltitude: number): number {
@@ -182,12 +212,17 @@ export function shadowDirection(sunAzimuth: number): number {
  * terrace's vantage by the most-blocking nearby building. Caller
  * multiplies the sun score by `1 - k * coverage` for whatever
  * `k` matches their dynamic-range needs (we use 0.85 in scoring.ts).
+ *
+ * `atSeat`: the position is where the tables are (see Terrace.seat), not a map
+ * pin inside the building. Then the venue's own building shades it too, and
+ * heights are measured from the wall facing the sun instead of the centroid.
  */
 export function shadowCoverage(
   terrace: { lat: number; lng: number },
   buildings: Building[],
   sunAltitude: number,
   sunAzimuth: number,
+  atSeat = false,
 ): number {
   if (sunAltitude <= 0) return 1;
   if (buildings.length === 0) return 0;
@@ -198,10 +233,12 @@ export function shadowCoverage(
     const dx = (building.lng - terrace.lng) * METRES_PER_DEG_LNG;
     const dy = (building.lat - terrace.lat) * METRES_PER_DEG_LAT;
     const distance = Math.sqrt(dx * dx + dy * dy);
-    if (distance > MAX_DISTANCE_M || distance < MIN_DISTANCE_M) continue;
+    const exact = atSeat && building.poly != null && building.poly.length >= 3;
+    if (distance > MAX_DISTANCE_M || (!exact && distance < MIN_DISTANCE_M)) continue;
 
     // Apparent height of the building's roofline as seen from the terrace.
-    const angularHeight = Math.atan2(building.height, distance) * RAD;
+    const toWall = exact ? wallDistance(terrace, building.poly!, sunAzimuth) : distance;
+    const angularHeight = Math.atan2(building.height, toWall) * RAD;
     const heightRatio = angularHeight / sunAltitude;
     if (heightRatio < HEIGHT_RATIO_FLOOR) continue;
 
@@ -270,6 +307,34 @@ export function isInShadow(
 }
 
 /**
+ * Share of direct sun a bare deciduous crown still blocks. Measured leafless
+ * crowns let through 51–52% (lime, birch, horse chestnut: Larsson 2011, SLU)
+ * and 47% (horse chestnut: Takács et al. 2016).
+ */
+const BARE_CROWN_OPACITY = 0.5;
+// Leaf calendar as month + day / 31. City-wide estimate: Flemish oaks start
+// around mid-April; Dutch limes and planes are mostly bare by early November,
+// oaks and beeches during November. Real years shift by a week or two.
+const LEAF_OUT_START = 4 + 10 / 31;
+const LEAF_OUT_END = 5 + 5 / 31;
+const LEAF_FALL_START = 10 + 15 / 31;
+const LEAF_FALL_END = 11 + 15 / 31;
+
+/**
+ * How much direct sun a deciduous crown blocks on a date ('YYYY-MM-DD'):
+ * 1 in full leaf, BARE_CROWN_OPACITY in winter, a straight ramp in between.
+ */
+export function deciduousOpacity(dateStr: string): number {
+  const t = Number(dateStr.slice(5, 7)) + Number(dateStr.slice(8, 10)) / 31;
+  if (!Number.isFinite(t)) return 1;
+  let leaf = 1;
+  if (t <= LEAF_OUT_START || t >= LEAF_FALL_END) leaf = 0;
+  else if (t < LEAF_OUT_END) leaf = (t - LEAF_OUT_START) / (LEAF_OUT_END - LEAF_OUT_START);
+  else if (t > LEAF_FALL_START) leaf = (LEAF_FALL_END - t) / (LEAF_FALL_END - LEAF_FALL_START);
+  return BARE_CROWN_OPACITY + (1 - BARE_CROWN_OPACITY) * leaf;
+}
+
+/**
  * Tree-canopy counterpart to `shadowCoverage`. Models each tree as a vertical
  * cylinder: the crown subtends a circular arc as seen from the terrace, and
  * blocks the sun if the sun azimuth falls inside that arc and the crown is
@@ -287,6 +352,10 @@ export function isInShadow(
  * Angular check: half-span = atan(crownRadius / distance). Same PENUMBRA_DEG
  * soft edge as the polygon building path.
  *
+ * Season: `leafOpacity` (see `deciduousOpacity`) is how much a deciduous crown
+ * blocks. Evergreens always block fully. Full crowns don't stack, but bare ones
+ * do: each lets part of the sun through, so two in line block more than one.
+ *
  * Returns [0, 1] — same contract as `shadowCoverage`. Combine the two results
  * with `Math.max` in the scoring engine.
  */
@@ -295,11 +364,13 @@ export function treeShadowCoverage(
   trees: Tree[],
   sunAltitude: number,
   sunAzimuth: number,
+  leafOpacity = 1,
 ): number {
   if (sunAltitude <= 0) return 1;
   if (trees.length === 0) return 0;
 
   let maxCoverage = 0;
+  let throughBare = 1; // share of sun left after the see-through crowns
 
   for (const tree of trees) {
     const dx = (tree.lng - terrace.lng) * METRES_PER_DEG_LNG;
@@ -344,11 +415,15 @@ export function treeShadowCoverage(
     const dirFactor = margin <= 0 ? 1 : 1 - margin / PENUMBRA_DEG;
 
     const coverage = heightFactor * dirFactor;
+    if (leafOpacity < 1 && !tree.evergreen) {
+      throughBare *= 1 - leafOpacity * coverage;
+      continue;
+    }
     if (coverage > maxCoverage) maxCoverage = coverage;
     if (maxCoverage >= 1) break;
   }
 
-  return maxCoverage;
+  return 1 - (1 - maxCoverage) * throughBare;
 }
 
 /** Maximum projected shadow length for map overlay rendering (metres).

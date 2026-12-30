@@ -3,8 +3,10 @@
  * so it blocks only when the sun's altitude falls inside that band: high sun
  * clears the crown top, low sun passes under through the transparent trunk.
  */
-import { treeShadowCoverage } from '@/src/engines/shadow';
+import { computeSunScore } from '@/src/engines/scoring';
+import { deciduousOpacity, treeShadowCoverage } from '@/src/engines/shadow';
 import type { Tree } from '@/src/engines/types';
+import treesJson from '@/src/data/trees.json';
 
 const M_LAT = 110540;
 const TERRACE = { lat: 52.36, lng: 4.9 };
@@ -53,5 +55,45 @@ describe('treeShadowCoverage — elevated crown band', () => {
     const noTrunk = treeSouth(20, 12); // no trunkHeight
     // At 4° a trunkless tree still blocks (no transparent gap).
     expect(treeShadowCoverage(TERRACE, [noTrunk], 4, SOUTH)).toBeGreaterThan(0.9);
+  });
+});
+
+describe('trees lose their leaves in winter', () => {
+  const evergreen: Tree = { ...TREE, evergreen: true };
+
+  test('leaf calendar: full in summer, half in winter, in between in spring and autumn', () => {
+    for (const d of ['2027-05-05', '2027-07-15', '2027-10-15']) expect(deciduousOpacity(d)).toBe(1);
+    for (const d of ['2026-11-15', '2026-12-31', '2027-01-01', '2027-04-10']) expect(deciduousOpacity(d)).toBe(0.5);
+    for (const d of ['2027-04-27', '2027-10-31']) {
+      expect(deciduousOpacity(d)).toBeGreaterThan(0.5);
+      expect(deciduousOpacity(d)).toBeLessThan(1);
+    }
+  });
+
+  test('a bare tree blocks half the sun, two in line block more', () => {
+    expect(treeShadowCoverage(TERRACE, [TREE], 20, SOUTH, 0.5)).toBeCloseTo(0.5);
+    expect(treeShadowCoverage(TERRACE, [TREE, treeSouth(28, 14, 2.5)], 20, SOUTH, 0.5)).toBeCloseTo(0.75);
+  });
+
+  test('an evergreen blocks fully all year', () => {
+    expect(treeShadowCoverage(TERRACE, [evergreen], 20, SOUTH, 0.5)).toBe(1);
+    expect(treeShadowCoverage(TERRACE, [TREE, evergreen], 20, SOUTH, 0.5)).toBe(1);
+  });
+
+  test('the score uses the date: December sun gets through a bare tree', () => {
+    const t = { ...TERRACE, facing: 'S' as const };
+    const shade = (tree: Tree, date: string, hour: number) =>
+      computeSunScore(t, hour, date, 'sunny', undefined, [], [tree]).shadow;
+    const near = { ...treeSouth(10, 28, 2.5), crownRadius: 7 };
+    expect(shade(TREE, '2026-12-21', 12.7)).toBeCloseTo(0.5);
+    expect(shade(evergreen, '2026-12-21', 12.7)).toBe(1);
+    expect(shade(near, '2026-06-21', 13.7)).toBe(1);
+  });
+
+  test('the tree data marks evergreens', () => {
+    const all = Object.values(treesJson as Record<string, Tree[]>).flat();
+    const share = all.filter((x) => x.evergreen).length / all.length;
+    expect(share).toBeGreaterThan(0.002);
+    expect(share).toBeLessThan(0.1);
   });
 });
