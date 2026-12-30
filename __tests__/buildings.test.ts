@@ -4,6 +4,7 @@ import {
   getBuildingsForTerrace,
   isUsingRealBuildingData,
 } from '@/src/data/buildings';
+import buildingsJson from '@/src/data/buildings.json';
 import { TERRACES } from '@/src/data/terraces';
 
 describe('getBuildings', () => {
@@ -73,6 +74,28 @@ describe('getBuildingsForTerrace', () => {
         expect(dist).toBeLessThan(220); // 200m + small slack for float drift
       }
     }
+  });
+
+  test('every terrace has been checked for buildings', () => {
+    // An empty list is a real answer ("checked, open sky"). A MISSING key means
+    // nobody looked, and the engine would score the terrace as never shaded.
+    // The July 2026 sweeps shipped 1,055 terraces like that. After adding
+    // terraces, run scripts/fetch-3dbag-missing.py.
+    const checked = new Set(Object.keys(buildingsJson));
+    const unchecked = TERRACES.filter((t) => !checked.has(String(t.id))).map((t) => t.name);
+    expect(unchecked).toEqual([]);
+  });
+
+  test("buildings are where they really are (A'DAM Toren)", () => {
+    // Guards the RD → WGS84 conversion in the fetch scripts. It was wrong from
+    // May to December 2026 and put this tower, and everything else, ~350 m off.
+    const TOWER = { lat: 52.38395, lng: 4.90215 };
+    const near = getBuildings().filter((b) => {
+      const dy = (b.lat - TOWER.lat) * 110540;
+      const dx = (b.lng - TOWER.lng) * 111320 * Math.cos((52.37 * Math.PI) / 180);
+      return b.height > 60 && Math.hypot(dx, dy) < 60;
+    });
+    expect(near.length).toBeGreaterThan(0);
   });
 
   test('unknown terrace id returns empty list', () => {

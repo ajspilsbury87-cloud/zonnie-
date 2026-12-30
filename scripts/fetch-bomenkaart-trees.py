@@ -68,22 +68,27 @@ def dist_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 _PHI0, _LAM0 = 52.15517440, 5.38720621
 _X0,   _Y0   = 155000.0,    463000.0
 
-_Rp  = [0, 1, 2, 0, 1, 3, 1, 0, 2]
-_Rq  = [1, 1, 1, 3, 0, 1, 3, 5, 3]
-_Rpq = [3235.65389, -32.58297, -0.24750, -0.84978, -0.06550,
-        -0.01709, -0.00738, 0.00530, -0.00039]
-_Sp  = [1, 0, 2, 1, 3, 0, 2, 1, 0, 1]
-_Sq  = [0, 2, 0, 2, 0, 2, 2, 0, 4, 4]
-_Spq = [5260.52916, 105.94684, 2.45656, -0.81885, 0.05594,
-        -0.05607, 0.01199, -0.00256, 0.00128, 0.00022]
-
+# Term tables: (power of dx, power of dy, coefficient).
+_LAT_TERMS = [(0, 1, 3235.65389), (2, 0, -32.58297), (0, 2, -0.24750),
+              (2, 1, -0.84978), (0, 3, -0.06550), (2, 2, -0.01709),
+              (1, 0, -0.00738), (4, 0, 0.00530), (2, 3, -0.00039),
+              (4, 1, 0.00033), (1, 1, -0.00012)]
+_LNG_TERMS = [(1, 0, 5260.52916), (1, 1, 105.94684), (1, 2, 2.45656),
+              (3, 0, -0.81885), (1, 3, 0.05594), (3, 1, -0.05607),
+              (0, 1, 0.01199), (3, 2, -0.00256), (1, 4, 0.00128),
+              (0, 2, 0.00022), (2, 0, -0.00022), (5, 0, 0.00026)]
 
 def rd_to_wgs84(x: float, y: float) -> tuple[float, float]:
     dx = (x - _X0) * 1e-5
     dy = (y - _Y0) * 1e-5
-    dphi = sum(_Rpq[i] * dx**_Rp[i] * dy**_Rq[i] for i in range(len(_Rpq))) / 3600
-    dlam = sum(_Spq[i] * dx**_Sp[i] * dy**_Sq[i] for i in range(len(_Spq))) / 3600
+    dphi = sum(k * dx**p * dy**q for p, q, k in _LAT_TERMS) / 3600
+    dlam = sum(k * dx**p * dy**q for p, q, k in _LNG_TERMS) / 3600
     return _PHI0 + dphi, _LAM0 + dlam
+
+# Guard: the Westertoren, a published RD reference point. Refuse to run if we
+# cannot place it within a few metres.
+_lat, _lng = rd_to_wgs84(120700.723, 487525.502)
+assert abs(_lat - 52.37453) < 3e-5 and abs(_lng - 4.88353) < 3e-5, "RD conversion is wrong"
 
 
 # ── Height class → representative midpoint (metres) ──────────────────────────

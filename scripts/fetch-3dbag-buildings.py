@@ -68,37 +68,46 @@ M_PER_DEG_LNG = 111320 * math.cos(52.37 * math.pi / 180)   # ≈ 67 672
 _PHI0, _LAM0 = 52.15517440, 5.38720621
 _X0,   _Y0   = 155000.0,    463000.0
 
-_KP  = [0, 2, 0, 2, 0, 2, 1, 4, 2, 4, 1]
-_KQ  = [1, 0, 2, 1, 3, 2, 0, 0, 3, 1, 1]
-_KPQ = [190094.945, -11832.228, -114.221, -32.391, -0.705,
-        -2.340, -0.608, -0.008, 0.148, 0.022, -0.022]
-
-_LP  = [1, 0, 2, 1, 3, 0, 3, 1, 0, 2, 4]
-_LQ  = [0, 2, 0, 2, 0, 1, 1, 4, 4, 3, 0]
-_LPQ = [309056.544, 3638.893, 73.077, -157.984, 59.788,
-        0.433, -6.439, -0.032, 0.092, -0.054, 0.054]
+# Term tables: (power of d-lat, power of d-lng, coefficient). Each coefficient is
+# kept next to its powers on purpose: an earlier version stored them in separate
+# lists that had slipped out of step, which put every building ~350 m off.
+_X_TERMS = [(0, 1, 190094.945), (1, 1, -11832.228), (2, 1, -114.221),
+            (0, 3, -32.391), (1, 0, -0.705), (3, 1, -2.340),
+            (1, 3, -0.608), (0, 2, -0.008), (2, 3, 0.148)]
+_Y_TERMS = [(1, 0, 309056.544), (0, 2, 3638.893), (2, 0, 73.077),
+            (1, 2, -157.984), (3, 0, 59.788), (0, 1, 0.433),
+            (2, 2, -6.439), (1, 1, -0.032), (0, 4, 0.092), (1, 4, -0.054)]
 
 def wgs84_to_rd(lat: float, lng: float) -> tuple[float, float]:
     dphi = 0.36 * (lat - _PHI0)
     dlam = 0.36 * (lng - _LAM0)
-    x = _X0 + sum(_KPQ[i] * dphi**_KP[i] * dlam**_KQ[i] for i in range(len(_KPQ)))
-    y = _Y0 + sum(_LPQ[i] * dphi**_LP[i] * dlam**_LQ[i] for i in range(len(_LPQ)))
+    x = _X0 + sum(k * dphi**p * dlam**q for p, q, k in _X_TERMS)
+    y = _Y0 + sum(k * dphi**p * dlam**q for p, q, k in _Y_TERMS)
     return x, y
+
+# Term tables: (power of dx, power of dy, coefficient).
+_LAT_TERMS = [(0, 1, 3235.65389), (2, 0, -32.58297), (0, 2, -0.24750),
+              (2, 1, -0.84978), (0, 3, -0.06550), (2, 2, -0.01709),
+              (1, 0, -0.00738), (4, 0, 0.00530), (2, 3, -0.00039),
+              (4, 1, 0.00033), (1, 1, -0.00012)]
+_LNG_TERMS = [(1, 0, 5260.52916), (1, 1, 105.94684), (1, 2, 2.45656),
+              (3, 0, -0.81885), (1, 3, 0.05594), (3, 1, -0.05607),
+              (0, 1, 0.01199), (3, 2, -0.00256), (1, 4, 0.00128),
+              (0, 2, 0.00022), (2, 0, -0.00022), (5, 0, 0.00026)]
 
 def rd_to_wgs84(x: float, y: float) -> tuple[float, float]:
     dx = (x - _X0) * 1e-5
     dy = (y - _Y0) * 1e-5
-    Rp  = [0, 1, 2, 0, 1, 3, 1, 0, 2]
-    Rq  = [1, 1, 1, 3, 0, 1, 3, 5, 3]
-    Rpq = [3235.65389, -32.58297, -0.24750, -0.84978, -0.06550,
-           -0.01709, -0.00738, 0.00530, -0.00039]
-    Sp  = [1, 0, 2, 1, 3, 0, 2, 1, 0, 1]
-    Sq  = [0, 2, 0, 2, 0, 2, 2, 0, 4, 4]
-    Spq = [5260.52916, 105.94684, 2.45656, -0.81885, 0.05594,
-           -0.05607, 0.01199, -0.00256, 0.00128, 0.00022]
-    dphi = sum(Rpq[i] * dx**Rp[i] * dy**Rq[i] for i in range(len(Rpq))) / 3600
-    dlam = sum(Spq[i] * dx**Sp[i] * dy**Sq[i] for i in range(len(Spq))) / 3600
+    dphi = sum(k * dx**p * dy**q for p, q, k in _LAT_TERMS) / 3600
+    dlam = sum(k * dx**p * dy**q for p, q, k in _LNG_TERMS) / 3600
     return _PHI0 + dphi, _LAM0 + dlam
+
+# Guard: the Westertoren, a published RD reference point. Refuse to run if we
+# cannot place it within a few metres.
+_lat, _lng = rd_to_wgs84(120700.723, 487525.502)
+assert abs(_lat - 52.37453) < 3e-5 and abs(_lng - 4.88353) < 3e-5, "RD conversion is wrong"
+_x, _y = wgs84_to_rd(_lat, _lng)
+assert abs(_x - 120700.723) < 2 and abs(_y - 487525.502) < 2, "RD conversion is wrong"
 
 
 # ── Distance helper ───────────────────────────────────────────────────────────
