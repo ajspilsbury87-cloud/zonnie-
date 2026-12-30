@@ -270,6 +270,34 @@ export function isInShadow(
 }
 
 /**
+ * Share of direct sun a bare deciduous crown still blocks. Measured leafless
+ * crowns let through 51–52% (lime, birch, horse chestnut: Larsson 2011, SLU)
+ * and 47% (horse chestnut: Takács et al. 2016).
+ */
+const BARE_CROWN_OPACITY = 0.5;
+// Leaf calendar as month + day / 31. City-wide estimate: Flemish oaks start
+// around mid-April; Dutch limes and planes are mostly bare by early November,
+// oaks and beeches during November. Real years shift by a week or two.
+const LEAF_OUT_START = 4 + 10 / 31;
+const LEAF_OUT_END = 5 + 5 / 31;
+const LEAF_FALL_START = 10 + 15 / 31;
+const LEAF_FALL_END = 11 + 15 / 31;
+
+/**
+ * How much direct sun a deciduous crown blocks on a date ('YYYY-MM-DD'):
+ * 1 in full leaf, BARE_CROWN_OPACITY in winter, a straight ramp in between.
+ */
+export function deciduousOpacity(dateStr: string): number {
+  const t = Number(dateStr.slice(5, 7)) + Number(dateStr.slice(8, 10)) / 31;
+  if (!Number.isFinite(t)) return 1;
+  let leaf = 1;
+  if (t <= LEAF_OUT_START || t >= LEAF_FALL_END) leaf = 0;
+  else if (t < LEAF_OUT_END) leaf = (t - LEAF_OUT_START) / (LEAF_OUT_END - LEAF_OUT_START);
+  else if (t > LEAF_FALL_START) leaf = (LEAF_FALL_END - t) / (LEAF_FALL_END - LEAF_FALL_START);
+  return BARE_CROWN_OPACITY + (1 - BARE_CROWN_OPACITY) * leaf;
+}
+
+/**
  * Tree-canopy counterpart to `shadowCoverage`. Models each tree as a vertical
  * cylinder: the crown subtends a circular arc as seen from the terrace, and
  * blocks the sun if the sun azimuth falls inside that arc and the crown is
@@ -287,6 +315,10 @@ export function isInShadow(
  * Angular check: half-span = atan(crownRadius / distance). Same PENUMBRA_DEG
  * soft edge as the polygon building path.
  *
+ * Season: `leafOpacity` (see `deciduousOpacity`) is how much a deciduous crown
+ * blocks. Evergreens always block fully. Full crowns don't stack, but bare ones
+ * do: each lets part of the sun through, so two in line block more than one.
+ *
  * Returns [0, 1] — same contract as `shadowCoverage`. Combine the two results
  * with `Math.max` in the scoring engine.
  */
@@ -295,11 +327,13 @@ export function treeShadowCoverage(
   trees: Tree[],
   sunAltitude: number,
   sunAzimuth: number,
+  leafOpacity = 1,
 ): number {
   if (sunAltitude <= 0) return 1;
   if (trees.length === 0) return 0;
 
   let maxCoverage = 0;
+  let throughBare = 1; // share of sun left after the see-through crowns
 
   for (const tree of trees) {
     const dx = (tree.lng - terrace.lng) * METRES_PER_DEG_LNG;
@@ -344,11 +378,15 @@ export function treeShadowCoverage(
     const dirFactor = margin <= 0 ? 1 : 1 - margin / PENUMBRA_DEG;
 
     const coverage = heightFactor * dirFactor;
+    if (leafOpacity < 1 && !tree.evergreen) {
+      throughBare *= 1 - leafOpacity * coverage;
+      continue;
+    }
     if (coverage > maxCoverage) maxCoverage = coverage;
     if (maxCoverage >= 1) break;
   }
 
-  return maxCoverage;
+  return 1 - (1 - maxCoverage) * throughBare;
 }
 
 /** Maximum projected shadow length for map overlay rendering (metres).

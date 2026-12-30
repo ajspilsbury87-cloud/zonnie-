@@ -15,7 +15,7 @@ Pipeline:
   5. Write src/data/trees.json keyed by terrace id (same schema as buildings.json).
 
 Tree schema (mirrors src/engines/types.ts Tree interface):
-  { lat, lng, height, crownRadius, trunkHeight }
+  { lat, lng, height, crownRadius, trunkHeight, evergreen? }
 
 USAGE (PowerShell from the SunBae project root):
     python -u -X utf8 scripts/fetch-bomenkaart-trees.py --probe
@@ -122,6 +122,28 @@ DEFAULT_CROWN_RADIUS_M = 2.5
 DEFAULT_TRUNK_HEIGHT_M = 2.5   # branches clear ~2–3 m for Amsterdam street trees
 
 
+# ── Evergreens ────────────────────────────────────────────────────────────────
+# These keep blocking the sun in winter; every other tree loses its leaves.
+# Larix, Metasequoia, Taxodium and Ginkgo are left out on purpose: they go bare.
+
+EVERGREEN_GENERA = {
+    "abies", "araucaria", "buxus", "calocedrus", "cedrus", "chamaecyparis",
+    "cryptomeria", "cupressocyparis", "cupressus", "eucalyptus", "ilex",
+    "juniperus", "laurus", "olea", "photinia", "picea", "pinus", "pseudotsuga",
+    "sciadopitys", "sequoia", "sequoiadendron", "taxus", "thuja", "thujopsis",
+    "trachycarpus", "tsuga",
+}
+EVERGREEN_SPECIES = ("magnolia grandiflora", "prunus laurocerasus",
+                     "prunus lusitanica", "quercus ilex", "quercus suber")
+
+
+def is_evergreen(rec: dict) -> bool:
+    name = (rec.get("soortnaam") or rec.get("soortnaamKort") or "").lower()
+    words = [w for w in name.replace("×", " ").split() if w != "x"]
+    return bool(words) and (words[0] in EVERGREEN_GENERA
+                            or " ".join(words).startswith(EVERGREEN_SPECIES))
+
+
 def parse_height(raw) -> float:
     if not raw:
         return DEFAULT_HEIGHT_M
@@ -220,6 +242,7 @@ def fetch_all_trees() -> list[dict]:
                 "height":      height,
                 "crownRadius": crown_radius,
                 "trunkHeight": DEFAULT_TRUNK_HEIGHT_M,
+                **({"evergreen": True} if is_evergreen(rec) else {}),
             })
 
         page += 1

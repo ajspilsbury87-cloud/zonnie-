@@ -14,7 +14,7 @@
 
 import { fromZonedTime } from 'date-fns-tz';
 import { solarPosition } from './solar';
-import { shadowCoverage, treeShadowCoverage } from './shadow';
+import { deciduousOpacity, shadowCoverage, treeShadowCoverage } from './shadow';
 import { bandForScore } from './bands';
 import type {
   Building,
@@ -284,7 +284,7 @@ export function computeSunScore(
     // (the sun is either visible or it isn't — shadows don't stack).
     const buildingCoverage = shadowCoverage(terrace, buildings, sun.altitude, sun.azimuth);
     const treeCoverage = trees.length > 0
-      ? treeShadowCoverage(terrace, trees, sun.altitude, sun.azimuth)
+      ? treeShadowCoverage(terrace, trees, sun.altitude, sun.azimuth, deciduousOpacity(dateStr))
       : 0;
     coverage = Math.max(buildingCoverage, treeCoverage);
     score *= 1 - 0.85 * coverage;

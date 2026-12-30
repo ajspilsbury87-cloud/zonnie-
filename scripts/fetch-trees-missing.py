@@ -20,7 +20,7 @@ import math
 import os
 import sys
 import urllib.parse
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 _spec = importlib.util.spec_from_file_location("bomen", "scripts/fetch-bomenkaart-trees.py")
 _t = importlib.util.module_from_spec(_spec)
@@ -60,18 +60,24 @@ def main():
     print(f"{len(terraces)} terraces, {len(missing)} without trees.")
 
     grid = defaultdict(list)
+    species = {True: Counter(), False: Counter()}
     for label in _t.HEIGHT_CLASSES:
         for rec in fetch_class(label):
             geom = rec.get("geometrie") or {}
             if geom.get("type") != "Point" or rec.get("typeObject") == "Stobbe":
                 continue
             lat, lng = _t.rd_to_wgs84(*map(float, geom["coordinates"][:2]))
+            evergreen = _t.is_evergreen(rec)
+            species[evergreen][rec.get("soortnaamKort") or "unknown"] += 1
             grid[(math.floor(lat / CELL_DEG_LAT), math.floor(lng / CELL_DEG_LNG))].append({
                 "lat": round(lat, 6), "lng": round(lng, 6),
                 "height": _t.HEIGHT_CLASSES[label],
                 "crownRadius": _t.CROWN_RADIUS_BY_CLASS[label],
                 "trunkHeight": _t.DEFAULT_TRUNK_HEIGHT_M,
+                **({"evergreen": True} if evergreen else {}),
             })
+    for kind, counts in species.items():
+        print("Evergreen:" if kind else "Loses leaves:", sum(counts.values()), dict(counts.most_common()))
 
     added = 0
     for t in missing:

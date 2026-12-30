@@ -7,7 +7,7 @@
  * matches each to nearby terraces (within 150 m), and writes the
  * keyed output here.
  *
- * Schema: { "<terraceId>": [{ lat, lng, height, crownRadius, trunkHeight? }, ...] }
+ * Schema: { "<terraceId>": [{ lat, lng, height, crownRadius, trunkHeight?, evergreen? }, ...] }
  *
  * Empty object ({}) is the valid "no data yet" state — the shadow engine
  * returns 0 tree coverage when the array is empty, so scores are unaffected

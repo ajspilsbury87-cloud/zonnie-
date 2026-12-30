@@ -168,6 +168,8 @@ export interface Tree {
   /** Metres — height of crown base above ground. When set, only the crown
    *  (height - trunkHeight) blocks the sun; the bare trunk is transparent. */
   trunkHeight?: number;
+  /** Keeps its leaves in winter (conifers, holly, …). Absent = loses them. */
+  evergreen?: boolean;
 }
 
 export interface SunPosition {
