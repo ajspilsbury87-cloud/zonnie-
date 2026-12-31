@@ -1,5 +1,5 @@
 ﻿import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import MapView, {
   Marker,
   Polyline,
@@ -11,14 +11,17 @@ import * as Location from 'expo-location';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MapRegionPill } from '@/src/components/MapRegionPill';
+import { SunClockPin, SunDot } from '@/src/components/SunClockPin';
 import { centroidForRegion, regionForCoordinate } from '@/src/data/regionFromCoordinate';
 import { isWorldCupLive } from '@/src/data/worldcup';
 import { isWorldPrideLive, PARADE_ROUTE_SEGMENTS, PRIDE_TOILETS, prideEventsForDate } from '@/src/data/pride';
 import type { Region } from '@/src/data/regions';
+import { choosePins, PIN_HEIGHT } from '@/src/engines/pinLayout';
 import { thinPins } from '@/src/engines/pinThinning';
 import { useScoredTerraces, type ScoredTerrace } from '@/src/hooks/useScoredTerraces';
 import { useUserLocation } from '@/src/hooks/useUserLocation';
 import { haptics } from '@/src/lib/haptics';
+import { sunLine } from '@/src/lib/sunText';
 import { HintBubble } from '@/src/onboarding/HintBubble';
 import { useHint } from '@/src/onboarding/useHint';
 import { useStrings } from '@/src/i18n/useStrings';
@@ -27,7 +30,6 @@ import { useSearchStore } from '@/src/store/searchStore';
 import { useSelectionStore } from '@/src/store/selectionStore';
 import { todayAmsterdamDateStr } from '@/src/store/timeStore';
 import { fonts, fontSizes, palette, radii, spacing } from '@/src/theme/tokens';
-import { bandForScore, type ScoreBand } from '@/src/engines/bands';
 
 // Above this latitude delta (~5km vertical span), the map view spans
 // more than one region so showing a specific region label would lie.
@@ -41,13 +43,13 @@ const AMSTERDAM_REGION: MapRegion = {
   longitudeDelta: 0.05,
 };
 
-// ScoreBand and bandForScore are imported from src/engines/bands.ts —
-// single source of truth for thresholds shared with scoring.ts and tokens.ts.
-
 /** Half-width margin added to the viewport box when culling markers.
  *  Small fraction of a lat/lng degree — keeps pins at the visible edge
  *  from popping in/out as the user pans by a few pixels. */
 const VIEWPORT_MARGIN = 0.003;
+
+/** Share of the screen above the bottom sheet at its usual height. */
+const MAP_CLEAR_SHARE = 0.4;
 
 /** Zoom used when recentering on the user (≈2km radius). */
 const RECENTER_ZOOM_DELTA = 0.02;
@@ -69,8 +71,8 @@ const RECENTER_SHEET_OFFSET = 0.22;
  *   0.004–0.01 — a few streets                                → 150 pins
  *   < 0.004  — very zoomed-in (street level)                  → 250 (all)
  *
- * Scored terraces are already sorted best-first, so slicing keeps the
- * sunniest pins visible even as cheaper ones get culled at city-zoom.
+ * Terraces arrive with the longest sun first, so slicing keeps the best
+ * ones visible even as others get culled at city-zoom.
  * The selected pin is always kept regardless (see `markers` useMemo).
  */
 function maxPinsFromZoom(latitudeDelta: number): number {
@@ -81,32 +83,18 @@ function maxPinsFromZoom(latitudeDelta: number): number {
   return 250;
 }
 
-/**
- * Band → palette colours. The fill is the dominant pin colour;
- * `text` is the score-number colour layered on top.
- */
-const BAND_COLORS: Record<ScoreBand, { fill: string; text: string }> = {
-  full:    { fill: palette.terracotta, text: palette.cream },   // top — sunniest
-  mostly:  { fill: palette.burnt,      text: palette.cream },
-  partial: { fill: palette.peach,      text: palette.cocoa },
-  mshade:  { fill: palette.mist,       text: palette.inkSoft }, // mostly shade
-  shade:   { fill: palette.ink,        text: palette.cream },   // bottom — fully shaded
-};
-
 interface ZonnieMapProps {
   onSelect?: (item: ScoredTerrace) => void;
 }
 
-interface TerracePinProps {
+interface TerraceMarkerProps {
   id: number;
   latitude: number;
   longitude: number;
-  band: ScoreBand;
-  score: number;
+  sun: ScoredTerrace['sun'];
+  /** A full pin with the time, or a dot where there is no room for one. */
+  full: boolean;
   selected: boolean;
-  featured: boolean;
-  /** One of the 3 sunniest pins currently in the viewport — gold crown treatment. */
-  topPick: boolean;
   /**
    * When true (and isWorldCupLive today), shows a small 📺 badge at
    * the head's TOP-LEFT so screen terraces are identifiable at a glance.
@@ -114,125 +102,43 @@ interface TerracePinProps {
    */
   screens: boolean;
   title: string;
-  description: string;
+  hint: string;
   onPress: () => void;
 }
 
-/**
- * Custom score-teardrop pin (concept B).
- *
- * Pure RN views — no SVG, no PNG. The pin shape is a circle "head"
- * with a rotated square "tail" peeking below; absolute positioning
- * stitches them into a teardrop silhouette. Score number is centred
- * in the head.
- *
- * Why pure RN: the previous PNG-asset path meant any change to the
- * pin design needed a new asset pipeline + a new binary. This is
- * OTA-shippable and the score (which changes with the time slider)
- * can be drawn dynamically rather than being baked into the asset.
- *
- * `featured` (paid-placement) plumbing is wired up but only adds a
- * subtle gold border when true. No terraces have it set today —
- * exists so the B1 "Featured partner" sponsored-pin variant can be
- * activated by toggling the data flag, not by shipping new code.
- *
- * Memoized — re-renders only when its band/score/selected state
- * changes. Coord changes basically never happen post-mount.
- */
-const TerracePin = memo(
-  function TerracePin({
+/** One terrace on the map. Re-renders only when what it shows changes. */
+const TerraceMarker = memo(
+  function TerraceMarker({
     latitude,
     longitude,
-    band,
-    score,
+    sun,
+    full,
     selected,
-    featured,
-    topPick,
     screens,
     title,
-    description,
+    hint,
     onPress,
-  }: TerracePinProps) {
-    // Selected pins get a slight size bump + amber halo so the user
-    // can re-locate them on the map after opening the detail sheet.
-    // Top picks (3 sunniest in view) get a smaller bump + gold ring +
-    // ☀ badge so "the sunniest near me" is answerable at a glance.
-    const size = selected ? 38 : topPick ? 36 : 32;
-    const tail = selected ? 13 : topPick ? 12 : 11;
-    const colors = BAND_COLORS[band];
-    // Score on the pin is shown as 0–100 (cleaner read than a 0–1
-    // decimal). Always clamp + floor so we never show 100 unless
-    // it really is a perfect score.
-    const display = Math.min(99, Math.max(0, Math.floor(score * 100)));
-
+  }: TerraceMarkerProps) {
     return (
       <Marker
         coordinate={{ latitude, longitude }}
-        // Anchor at the very bottom of the layout box so the tail tip
-        // sits on the lat/lng coordinate. With the flow layout the wrap
-        // height = size + tail/2 (negative margin pulls tail halfway
-        // into the head); the rotated tail's visible point extends a
-        // couple of pixels beyond layout bounds, which is fine — the
-        // visual reads correctly and map markers aren't hard-clipped.
-        anchor={{ x: 0.5, y: 1.0 }}
+        // The tip goes on the tables. Google Maps reads `anchor`; Apple Maps
+        // ignores it and centres the view, so it needs `centerOffset`.
+        anchor={{ x: 0.5, y: full ? 1 : 0.5 }}
+        centerOffset={{ x: 0, y: full ? -PIN_HEIGHT / 2 : 0 }}
+        zIndex={selected ? 3 : full ? 2 : 1}
         // Crucial for child-component markers on Android: must be true
         // until the first paint so the bitmap snapshot is correct,
         // then we flip it off for perf. iOS ignores this prop for
         // child-component markers.
         tracksViewChanges={false}
         accessibilityLabel={title}
-        accessibilityHint={description ?? undefined}
+        accessibilityHint={hint}
         onPress={onPress}
       >
-        <View style={pinStyles.wrap}>
-          {/* Head — drawn first so its z-order covers the tail's top half */}
-          <View
-            style={[
-              pinStyles.head,
-              {
-                width: size,
-                height: size,
-                borderRadius: size / 2,
-                backgroundColor: colors.fill,
-              },
-              selected && pinStyles.headSelected,
-              // Featured (paid placement) adds a thin gold ring.
-              // Today no terraces have `featured: true` so this is
-              // never visible — plumbing only.
-              featured && pinStyles.headFeatured,
-              // Top-pick crown ring wins over featured (it's earned by
-              // sun, not paid) but defers to selection highlight.
-              topPick && !selected && pinStyles.headTopPick,
-            ]}
-          >
-            <Text
-              allowFontScaling={false}
-              style={[
-                pinStyles.scoreText,
-                {
-                  color: colors.text,
-                  fontSize: selected ? 16 : 14,
-                  lineHeight: selected ? 18 : 16,
-                },
-              ]}
-            >
-              {display}
-            </Text>
-            {/* ☀ crown badge — only on the viewport's top picks. Sits on
-                the head's top-right edge; absolute so it doesn't shift
-                the centred score text. */}
-            {topPick && !selected ? (
-              <View style={pinStyles.topPickBadge}>
-                <Text allowFontScaling={false} style={pinStyles.topPickBadgeText}>
-                  ☀
-                </Text>
-              </View>
-            ) : null}
-            {/* 📺 screen badge — visible only during the WC 2026 window,
-                on pins whose terrace has outdoorScreens > 0. Sits on the
-                head's TOP-LEFT so it can coexist with the ☀ badge on
-                the right. Subtle: ink background + cream border so it
-                reads on any band colour without fighting the score number. */}
+        {full ? (
+          <View>
+            <SunClockPin sun={sun} selected={selected} />
             {screens ? (
               <View style={pinStyles.screensBadge}>
                 <Text allowFontScaling={false} style={pinStyles.screensBadgeText}>
@@ -241,103 +147,36 @@ const TerracePin = memo(
               </View>
             ) : null}
           </View>
-          {/* Tail — rotated square pulled up by half its height so its
-              top half merges with the head, forming the teardrop seam */}
-          <View
-            style={[
-              pinStyles.tail,
-              {
-                width: tail,
-                height: tail,
-                backgroundColor: featured ? palette.mustard : colors.fill,
-                marginTop: -(tail / 2),
-              },
-            ]}
-          />
-        </View>
+        ) : (
+          <SunDot now={sun.now} />
+        )}
       </Marker>
     );
   },
   (prev, next) =>
     prev.id === next.id &&
-    prev.band === next.band &&
-    prev.score === next.score &&
+    prev.full === next.full &&
     prev.selected === next.selected &&
-    prev.featured === next.featured &&
-    prev.topPick === next.topPick &&
     prev.screens === next.screens &&
     prev.latitude === next.latitude &&
     prev.longitude === next.longitude &&
     prev.title === next.title &&
-    prev.description === next.description,
+    prev.hint === next.hint &&
+    // Dots only show the kind of light; pins also show the times.
+    prev.sun.now === next.sun.now &&
+    (!next.full ||
+      (prev.sun.at === next.sun.at &&
+        prev.sun.until === next.sun.until &&
+        prev.sun.next?.from === next.sun.next?.from &&
+        prev.sun.next?.until === next.sun.next?.until)),
 );
 
 const pinStyles = StyleSheet.create({
-  // Flow column: head on top, tail below with negative marginTop to form
-  // the teardrop seam. alignItems: 'center' keeps the narrower tail
-  // horizontally centred under the head.
-  //
-  // WHY no absolute positioning: the old approach used `position:'absolute'`
-  // + `left:0, right:0, marginHorizontal:'auto'` on the head, which is not
-  // supported in Hermes (React Native's JS engine). It stretched the head to
-  // the full wrap width (always 38px) regardless of the intended `size`
-  // prop — making 32px pins oval instead of circular.
-  wrap: {
-    alignItems: 'center',
-  },
-  head: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    // White outline lifts the pin off dark map tiles.
-    borderWidth: 2,
-    borderColor: palette.white,
-    // Soft drop-shadow so the pin floats above the map.
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.25,
-    shadowRadius: 2,
-    elevation: 3,
-  },
-  headSelected: {
-    borderColor: palette.cream,
-    borderWidth: 2.5,
-  },
-  headFeatured: {
-    borderColor: palette.mustard,
-    borderWidth: 2.5,
-  },
-  // Top-pick crown: gold ring, slightly heavier than featured so the
-  // viewport's 3 sunniest pins read as a tier above everything else.
-  headTopPick: {
-    borderColor: palette.mustard,
-    borderWidth: 3,
-  },
-  topPickBadge: {
-    position: 'absolute',
-    top: -7,
-    right: -7,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: palette.mustard,
-    alignItems: 'center',
-    justifyContent: 'center',
-    // Hairline ink ring so the gold dot stays visible over light tiles.
-    borderWidth: 1,
-    borderColor: palette.cocoa,
-  },
-  topPickBadgeText: {
-    fontSize: 9,
-    lineHeight: 11,
-    color: palette.cocoa,
-  },
-  // 📺 screen badge — World Cup 2026 only. Mirrors topPickBadge geometry
-  // but sits TOP-LEFT so both badges can coexist on the same pin.
-  // Ink background + cream border keeps it subtle against any band colour.
+  // 📺 screen badge: World Cup 2026 only.
   screensBadge: {
     position: 'absolute',
-    top: -7,
-    left: -7,
+    top: -4,
+    left: -4,
     width: 16,
     height: 16,
     borderRadius: 8,
@@ -351,25 +190,16 @@ const pinStyles = StyleSheet.create({
     fontSize: 8,
     lineHeight: 10,
   },
-  tail: {
-    // marginTop is set inline (-(tail/2)) so the tail overlaps the head.
-    transform: [{ rotate: '45deg' }],
-  },
-  scoreText: {
-    fontFamily: fonts.displayBold,
-    textAlign: 'center',
-    // lineHeight set inline — differs between normal (16) and selected (18).
-  },
 });
 
 /**
- * Score-themed terrace markers (Zonnie brand pins) without app-side
- * clustering.
+ * Terrace markers without app-side clustering: a pin with the time where one
+ * fits, a dot where it would cover another (see pinLayout.ts).
  *
  * Stability strategy:
  *   1. Per-hour score cache (`useScoredTerraces`) makes time changes cheap.
- *   2. `TerracePin` is React.memo'd — markers whose score-band didn't cross
- *      a threshold skip re-render entirely.
+ *   2. `TerraceMarker` is React.memo'd: markers whose times didn't change skip
+ *      re-render entirely.
  *   3. `tracksViewChanges={false}` — for image markers, native side ignores
  *      view-change tracking but still honors image-prop swaps.
  *
@@ -396,6 +226,7 @@ function isInAmsterdam(c: { lat: number; lng: number }): boolean {
 export function ZonnieMap({ onSelect }: ZonnieMapProps) {
   const t = useStrings();
   const mapRef = useRef<MapView>(null);
+  const { width, height } = useWindowDimensions();
   const scored = useScoredTerraces();
   const clearAreas = useAreaStore((s) => s.clear);
   const clearSearch = useSearchStore((s) => s.clear);
@@ -576,9 +407,7 @@ export function ZonnieMap({ onSelect }: ZonnieMapProps) {
   //                   Makes niche venues (Kiebert, Marathonweg) always show
   //                   in their neighbourhoods regardless of global rank.
   //
-  // Colour uses ABSOLUTE score bands (same thresholds as scoreLabel) so a
-  // dark pin genuinely means "in shadow right now" — users can see WHERE
-  // to avoid, not just WHERE the top-scorers are.
+  // Colour is what the tables have at that moment: sun, part shade or shade.
   //
   // mapRegion is only updated on pan/zoom settle (onRegionChangeComplete),
   // not during the gesture — so this useMemo doesn't fire while dragging.
@@ -624,37 +453,31 @@ export function ZonnieMap({ onSelect }: ZonnieMapProps) {
         ].filter((x): x is ScoredTerrace => !!x)
       : capped;
 
-    // Top picks in view — the 3 sunniest pins currently on screen get a
-    // gold crown treatment. Even with good score spread, a user scanning
-    // 200 pins can't rank them by eye; this answers the app's core job
-    // ("which terrace is THE sunniest near me?") at a glance. Re-sorted
-    // by sun score here because in Hidden-Gems mode `scored` arrives
-    // gem-ordered — the crown must always mean "sunniest", never a
-    // composite. Crowns only above the 'partial' band floor: crowning
-    // the least-shaded pin on an overcast evening would be misleading.
-    const topPickIds = new Set(
-      [...list]
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 3)
-        .filter((s) => s.score > 0.41)
-        .map((s) => s.terrace.id),
+    const points = list.map((s) => {
+      // The tables, not the address: most addresses sit inside the building.
+      const spot = s.terrace.seat ?? s.terrace;
+      return { id: s.terrace.id, lat: spot.lat, lng: spot.lng, sun: s.sun };
+    });
+    const pins = choosePins(
+      points,
+      mapRegion,
+      { width, height, clear: height * MAP_CLEAR_SHARE },
+      selectedId,
     );
 
-    return list.map(({ terrace, score }) => ({
-      item: { terrace, score },
-      band: bandForScore(score),
-      selected: terrace.id === selectedId,
-      // `featured` flag for paid placement — gold border, no terraces
-      // have it today; wired up for the B1 sponsored-pin variant.
-      featured: terrace.featured === true,
-      topPick: topPickIds.has(terrace.id),
+    return list.map((item, i) => ({
+      item,
+      lat: points[i]!.lat,
+      lng: points[i]!.lng,
+      full: pins.has(item.terrace.id),
+      selected: item.terrace.id === selectedId,
       // Show the 📺 badge only during the WC 2026 window AND when the
       // terrace actually has outdoor screens. Both conditions must be true
       // so the badge auto-retires when the tournament ends without any
       // code change.
-      screens: wcLiveToday && (terrace.outdoorScreens ?? 0) > 0,
+      screens: wcLiveToday && (item.terrace.outdoorScreens ?? 0) > 0,
     }));
-  }, [scored, selectedId, mapRegion, wcLiveToday]);
+  }, [scored, selectedId, mapRegion, wcLiveToday, width, height]);
 
   return (
     <View style={styles.container}>
@@ -729,20 +552,19 @@ export function ZonnieMap({ onSelect }: ZonnieMapProps) {
               </Marker>
             ))
           : null}
-        {markers.map(({ item, band, selected, featured, topPick, screens }) => (
-          <TerracePin
-            key={item.terrace.id}
+        {markers.map(({ item, lat, lng, full, selected, screens }) => (
+          <TerraceMarker
+            // A pin and a dot are different sizes, so swapping remounts.
+            key={`${item.terrace.id}-${full ? 'pin' : 'dot'}`}
             id={item.terrace.id}
-            latitude={item.terrace.lat}
-            longitude={item.terrace.lng}
-            band={band}
-            score={item.score}
+            latitude={lat}
+            longitude={lng}
+            sun={item.sun}
+            full={full}
             selected={selected}
-            featured={featured}
-            topPick={topPick}
             screens={screens}
             title={item.terrace.name}
-            description={item.terrace.vibe}
+            hint={sunLine(item.sun, t)}
             onPress={() => {
               haptics.light();
               // Tapping any pin satisfies the "pin-tap" hint — dismiss

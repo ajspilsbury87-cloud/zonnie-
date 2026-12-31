@@ -440,6 +440,6 @@ const styles = StyleSheet.create({
   pickScoreText: {
     fontFamily: fonts.displayBold,
     fontSize: fontSizes.xs,
-    color: palette.white,
+    color: palette.ink,
   },
 });

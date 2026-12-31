@@ -33,6 +33,8 @@ import { useWeatherStore } from '@/src/store/weatherStore';
 import { buildSnapshot, writeWidgetSnapshot } from './snapshot';
 import type { ScoredTerrace } from '@/src/hooks/useScoredTerraces';
 
+type ScoredNow = Pick<ScoredTerrace, 'terrace' | 'score'>;
+
 const DEBOUNCE_MS = 1500;
 
 function nowAmsterdamHour(): number {
@@ -45,14 +47,14 @@ function nowAmsterdamHour(): number {
  * Reuses the cached weather forecast if loaded; falls back to the synthetic
  * 'sunny' profile otherwise (= what the in-app list does on cold start).
  */
-function topThreeRightNow(weatherByDate: ReturnType<typeof useWeatherStore.getState>['byDate']): ScoredTerrace[] {
+function topThreeRightNow(weatherByDate: ReturnType<typeof useWeatherStore.getState>['byDate']): ScoredNow[] {
   const dateStr = todayAmsterdamDateStr();
   const hour = nowAmsterdamHour();
   const entry = weatherByDate[dateStr];
   const hourly = entry?.status === 'ready' ? entry.data : undefined;
   const weather = hourly?.[hour];
 
-  const scored: ScoredTerrace[] = TERRACES.map((t) => {
+  const scored: ScoredNow[] = TERRACES.map((t) => {
     const buildings = getBuildingsForTerrace(t.id);
     const trees = getTreesForTerrace(t.id);
     const r = computeSunScore(t, hour, dateStr, 'sunny', weather, buildings, trees);

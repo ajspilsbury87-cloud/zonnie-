@@ -30,6 +30,17 @@ export const palette = {
   mist: '#E8DCC8',
   mistDeep: '#C8B89A',
   white: '#FFFFFF',
+
+  // Sun scale: the only colours that say anything about the sun. Gold is sun,
+  // pale gold is part shade, grey is shade. Text on all three is `ink`
+  // (7.9:1, 12.8:1 and 9.8:1). Don't use them for buttons or decoration.
+  sun: '#F5A623',
+  sunPart: '#FBE3A6',
+  shade: '#CFC9C1',
+  // Outlines, so the scale also holds on a pale map or a white sheet.
+  sunEdge: '#8F5A00',
+  sunPartEdge: '#C9A24E',
+  shadeEdge: '#8A8279',
   black: '#000000',
 
   // Deprecated aliases — keep until callsites migrate.
@@ -100,18 +111,16 @@ export const radii = {
 } as const;
 
 /**
- * Sun-score → score band color.
- *
- * These are the same colors used as pin T-fills in the brand-asset SVGs —
- * keeping in-app score chips/bars visually consistent with map markers.
- * Thresholds come from bandForScore (bands.ts) — single source of truth.
+ * Sun score → sun-scale colour, for places that only know the score. Where the
+ * sun itself is known (map, list, terrace page) use the outlook from sunDay.ts:
+ * a terrace in full January sun has a low score but is still gold.
  */
 export function scoreToColor(score: number): string {
   switch (bandForScore(score)) {
-    case 'full':    return palette.burnt;   // Full sun — terracotta
-    case 'mostly':  return palette.orange;  // Mostly sunny — peach
-    case 'partial': return palette.mustard; // Partial sun
-    case 'mshade':  return palette.cocoa;   // Mostly shade
-    default:        return palette.ink;     // In shadow
+    case 'full':
+    case 'mostly':
+    case 'partial': return palette.sun;
+    case 'mshade':  return palette.sunPart;
+    default:        return palette.shade;
   }
 }

@@ -99,6 +99,20 @@ function defaultRangeForDate(dateOffset: number): { fromHour: number; toHour: nu
   return { fromHour: 13, toHour: 17 };
 }
 
+/**
+ * The moment the map and list describe, in 15-minute steps (see sunDay.ts):
+ * now while today's visit window is running, otherwise the window's start.
+ */
+export function visitStep(
+  dateOffset: number,
+  fromHour: number,
+  toHour: number,
+  nowHour: number = nowAmsterdamHourFloat(),
+): number {
+  const running = dateOffset === 0 && nowHour >= fromHour && nowHour < toHour + 1;
+  return Math.floor((running ? nowHour : fromHour) * 4);
+}
+
 function initialFromTo(): { fromHour: number; toHour: number } {
   return defaultRangeForDate(0);
 }

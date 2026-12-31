@@ -868,7 +868,7 @@ const styles = StyleSheet.create({
   featuredScoreText: {
     fontFamily: fonts.displayBold,
     fontSize: fontSizes.xs,
-    color: palette.white,
+    color: palette.ink,
   },
   // "Featured / Uitgelicht" pill — top-left corner
   featuredLabel: {
@@ -972,7 +972,7 @@ const styles = StyleSheet.create({
   cardScoreText: {
     fontFamily: fonts.displayBold,
     fontSize: fontSizes.sm,
-    color: palette.white,
+    color: palette.ink,
   },
 
   // ── CTA footer — pinned over the scroll area ───────────────────────

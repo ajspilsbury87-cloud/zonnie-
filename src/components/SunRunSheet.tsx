@@ -380,7 +380,7 @@ const styles = StyleSheet.create({
   resultName: { fontFamily: fonts.displayBold, fontSize: fontSizes.lg, color: palette.ink },
   resultArea: { fontFamily: fonts.body, fontSize: fontSizes.sm, color: palette.inkSoft, marginTop: 1 },
   scoreChip: { minWidth: 44, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, borderRadius: radii.pill, alignItems: 'center' },
-  scoreText: { fontFamily: fonts.displayBold, fontSize: fontSizes.md, color: palette.white },
+  scoreText: { fontFamily: fonts.displayBold, fontSize: fontSizes.md, color: palette.ink },
   resultMeta: { fontFamily: fonts.body, fontSize: fontSizes.sm, color: palette.inkSoft, marginTop: spacing.sm },
   shareButton: {
     backgroundColor: palette.ink, borderRadius: radii.pill, paddingVertical: spacing.md,

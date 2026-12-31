@@ -57,7 +57,7 @@ export const WIDGET_SNAPSHOT_KEY = 'widget-snapshot';
  * to top 3 and pre-round score to integer percent.
  */
 export function buildSnapshot(
-  ranked: readonly ScoredTerrace[],
+  ranked: readonly Pick<ScoredTerrace, 'terrace' | 'score'>[],
   amsterdamHour: number | null,
 ): WidgetSnapshot {
   const topTerraces: WidgetTerraceSnapshot[] = ranked.slice(0, 3).map((s) => ({

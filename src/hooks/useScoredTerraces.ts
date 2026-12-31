@@ -7,6 +7,14 @@ import { categoriesForTerrace } from '@/src/data/categories';
 import { isParadeViewTerrace } from '@/src/data/pride';
 import { computeGemScore, computeTouristProxy, TOURIST_TRAP_FLOOR } from '@/src/engines/gems';
 import { cachedHourScore } from '@/src/hooks/scoreCache';
+import { cachedOvercast, cachedSunDay } from '@/src/hooks/sunDayCache';
+import {
+  compareByLongestSun,
+  readSunDay,
+  type SunDay,
+  type SunOutlook,
+} from '@/src/engines/sunDay';
+import { useVisitStep } from '@/src/hooks/useTerraceSun';
 import { selectedDateStr, useTimeStore } from '@/src/store/timeStore';
 import { useAreaStore } from '@/src/store/areaStore';
 import { useFavoritesStore } from '@/src/store/favoritesStore';
@@ -18,6 +26,10 @@ export interface ScoredTerrace {
   terrace: Terrace;
   /** Average sun score across the visit window [fromHour..toHour], 0–1. */
   score: number;
+  /** The day in 15-minute steps, forecast included. */
+  day: SunDay;
+  /** Sun at the moment the map and list describe (`visitStep`). */
+  sun: SunOutlook;
   /** Distance from user's location in metres, if available. */
   distanceM?: number;
 }
@@ -75,8 +87,8 @@ function distanceDecay(metres: number): number {
 
 /**
  * Score every terrace by average sun across the visit window, filter by
- * active filters, and sort by score (or by nearest+sunniest if sortByDistance
- * is on and a user coordinate is provided).
+ * active filters, and put the longest sun first (or nearest+sunniest if
+ * sortByDistance is on and a user coordinate is provided).
  */
 export function useScoredTerraces(
   userCoord?: { lat: number; lng: number } | null,
@@ -99,6 +111,8 @@ export function useScoredTerraces(
   const coordKey = userCoord
     ? `${userCoord.lat.toFixed(4)},${userCoord.lng.toFixed(4)}`
     : 'none';
+
+  const step = useVisitStep();
 
   const compute = useCallback(() => {
     const dateStr = selectedDateStr(dateOffset);
@@ -152,6 +166,7 @@ export function useScoredTerraces(
       });
     }
 
+    const overcast = cachedOvercast(dateStr, hourlyWeather);
     const span = Math.max(1, toHour - fromHour + 1);
     const scored: ScoredTerrace[] = filtered.map((terrace) => {
       let sum = 0;
@@ -162,7 +177,8 @@ export function useScoredTerraces(
       const dist = userCoord
         ? distanceMetres(userCoord.lat, userCoord.lng, terrace.lat, terrace.lng)
         : undefined;
-      return { terrace, score, distanceM: dist };
+      const day = cachedSunDay(terrace, dateStr, overcast);
+      return { terrace, score, day, sun: readSunDay(day, step), distanceM: dist };
     });
 
     if (hiddenGemOnly) {
@@ -182,7 +198,7 @@ export function useScoredTerraces(
         return db - da;
       });
     } else {
-      scored.sort((a, b) => b.score - a.score);
+      scored.sort(compareByLongestSun);
     }
 
     return scored;
@@ -191,6 +207,7 @@ export function useScoredTerraces(
     dateOffset,
     fromHour,
     toHour,
+    step,
     selectedRegions,
     selectedCategories,
     favoritesOnly,
