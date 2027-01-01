@@ -426,6 +426,107 @@ export function treeShadowCoverage(
   return 1 - (1 - maxCoverage) * throughBare;
 }
 
+/** One sample of the sun's path. */
+export interface SunSample {
+  altitude: number;
+  azimuth: number;
+}
+
+/**
+ * Shade at every sample of a day's sun path: the same answer as calling
+ * `shadowCoverage` and `treeShadowCoverage` per sample and taking the larger,
+ * but each building and tree is measured once instead of once per sample.
+ * That makes a 15-minute day affordable for the whole city on a phone.
+ *
+ * Every sample must have the sun up (altitude > 0).
+ */
+export function coverageAlongPath(
+  terrace: { lat: number; lng: number },
+  buildings: Building[],
+  trees: Tree[],
+  path: readonly SunSample[],
+  leafOpacity: number,
+  atSeat: boolean,
+): number[] {
+  const built = new Array<number>(path.length).fill(0);
+  let lowest = Infinity;
+  for (const s of path) lowest = Math.min(lowest, s.altitude);
+
+  for (const building of buildings) {
+    if (building.poly == null || building.poly.length < 3) {
+      // No footprint: rare, so use the exact single-sample path.
+      path.forEach((s, i) => {
+        built[i] = Math.max(
+          built[i]!,
+          shadowCoverage(terrace, [building], s.altitude, s.azimuth, atSeat),
+        );
+      });
+      continue;
+    }
+    const dx = (building.lng - terrace.lng) * METRES_PER_DEG_LNG;
+    const dy = (building.lat - terrace.lat) * METRES_PER_DEG_LAT;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    if (distance > MAX_DISTANCE_M || (!atSeat && distance < MIN_DISTANCE_M)) continue;
+    const span = polyAngularSpan(terrace, building.poly);
+    if (span === null) continue;
+
+    for (let i = 0; i < path.length; i++) {
+      if (built[i]! >= 1) continue;
+      const { altitude, azimuth } = path[i]!;
+      const margin = arcMargin(span.start, span.end, azimuth);
+      if (margin > PENUMBRA_DEG) continue;
+      const toWall = atSeat ? wallDistance(terrace, building.poly, azimuth) : distance;
+      const ratio = (Math.atan2(building.height, toWall) * RAD) / altitude;
+      if (ratio < HEIGHT_RATIO_FLOOR) continue;
+      const heightFactor = ratio >= 1 ? 1 : (ratio - HEIGHT_RATIO_FLOOR) / (1 - HEIGHT_RATIO_FLOOR);
+      const dirFactor = margin <= 0 ? 1 : 1 - margin / PENUMBRA_DEG;
+      built[i] = Math.max(built[i]!, heightFactor * dirFactor);
+    }
+  }
+
+  const solid = new Array<number>(path.length).fill(0);
+  const throughBare = new Array<number>(path.length).fill(1);
+  for (const tree of trees) {
+    const dx = (tree.lng - terrace.lng) * METRES_PER_DEG_LNG;
+    const dy = (tree.lat - terrace.lat) * METRES_PER_DEG_LAT;
+    const distance = Math.sqrt(dx * dx + dy * dy);
+    if (distance > MAX_DISTANCE_M || distance < MIN_DISTANCE_M || tree.height <= 0) continue;
+    const top = Math.atan2(tree.height, distance) * RAD;
+    if (top / lowest < HEIGHT_RATIO_FLOOR) continue; // never tall enough today
+    const bottom =
+      tree.trunkHeight != null && tree.trunkHeight > 0
+        ? Math.atan2(tree.trunkHeight, distance) * RAD
+        : null;
+    const bearing = (Math.atan2(dx, dy) * RAD + 360) % 360;
+    const halfSpan = Math.atan2(tree.crownRadius, distance) * RAD;
+
+    for (let i = 0; i < path.length; i++) {
+      const { altitude, azimuth } = path[i]!;
+      const margin = angularDiff(azimuth, bearing) - halfSpan;
+      if (margin > PENUMBRA_DEG) continue;
+      const topRatio = top / altitude;
+      if (topRatio < HEIGHT_RATIO_FLOOR) continue;
+      let heightFactor =
+        topRatio >= 1 ? 1 : (topRatio - HEIGHT_RATIO_FLOOR) / (1 - HEIGHT_RATIO_FLOOR);
+      if (bottom != null) {
+        const bottomRatio = altitude / bottom;
+        if (bottomRatio < HEIGHT_RATIO_FLOOR) continue;
+        if (bottomRatio < 1) {
+          heightFactor = Math.min(
+            heightFactor,
+            (bottomRatio - HEIGHT_RATIO_FLOOR) / (1 - HEIGHT_RATIO_FLOOR),
+          );
+        }
+      }
+      const coverage = heightFactor * (margin <= 0 ? 1 : 1 - margin / PENUMBRA_DEG);
+      if (leafOpacity < 1 && !tree.evergreen) throughBare[i]! *= 1 - leafOpacity * coverage;
+      else solid[i] = Math.max(solid[i]!, coverage);
+    }
+  }
+
+  return built.map((b, i) => Math.max(b, 1 - (1 - solid[i]!) * throughBare[i]!));
+}
+
 /** Maximum projected shadow length for map overlay rendering (metres).
  * At very low sun altitudes (< 3°) shadow lengths exceed city blocks.
  * Capping at 150 m keeps the overlay readable at neighbourhood zoom

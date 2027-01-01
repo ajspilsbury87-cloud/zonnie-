@@ -41,7 +41,7 @@ export const PACE_BANDS: PaceBand[] = Array.from({ length: 13 }, (_, i) => {
 export const DEFAULT_PACE_INDEX = 6;
 
 /** A finish only counts as genuinely sunny at or above this score.
- *  Same bar as SUN_THRESHOLD (handoff.ts/sunUntil.ts) so Sun Run and the
+ *  Same bar as SUN_THRESHOLD (handoff.ts) so Sun Run and the
  *  peek card never disagree about whether a terrace is sunny. */
 export const SUNNY_FINISH_THRESHOLD = 0.5;
 

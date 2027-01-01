@@ -97,7 +97,7 @@ export function sunLeavesHour(hourlyScores: readonly number[]): number {
   // leaving isn't a "chase the sun" situation — the sun is still rising.
   // End of the FIRST consecutive sunny run, not the last sunny hour of the
   // day: taking the overall last hour skipped shade gaps and told users to
-  // stay hours after their table went dark (contradicting sunUntil.ts).
+  // stay hours after their table went dark.
   let start = -1;
   for (let h = 13; h <= 23; h++) {
     if ((hourlyScores[h] ?? 0) >= SUN_THRESHOLD) { start = h; break; }

@@ -10,13 +10,14 @@
  * by RN's default z-order).
  *
  * Contents:
- *   - Header: name, area · facing · capacity, current sun-score chip
+ *   - Header: name, address · facing · size, then "Sun until 15:15" and the day bar
+ *   - Directions and share
  *   - Google Places card (rating · price · today's hours · open/closed)
  *     when the terrace has a `placeId` and the API key is configured.
  *     Falls back gracefully when missing.
- *   - SunTimeline (24h score bars, in-range hours highlighted)
+ *   - Score, a sunny terrace close by, best time to visit
  *   - Address + vibe
- *   - Actions: Show on Map · Open in Google Maps (with directions)
+ *   - Actions: Show on Map · Open in Google Maps
  */
 
 import { useCallback, useEffect, useMemo, useRef } from 'react';
@@ -36,7 +37,7 @@ import {
   priceLevelToDollars,
   type PlaceDetails,
 } from '@/src/data/places';
-import { SunTimeline } from '@/src/components/SunTimeline';
+import { DayBar } from '@/src/components/DayBar';
 import { getBuildingsForTerrace } from '@/src/data/buildings';
 import { getTreesForTerrace } from '@/src/data/trees';
 import { formatInTimeZone } from 'date-fns-tz';
@@ -47,9 +48,10 @@ import {
   computeSunScore,
   findBestWindow,
 } from '@/src/engines/scoring';
-import { sundownerMinutes } from '@/src/engines/golden';
-import { findNextSunnySpot, ORIGIN_HORIZON_MIN } from '@/src/engines/handoff';
-import { bandForScore } from '@/src/engines/bands';
+import { findNearbySun } from '@/src/engines/nearbySun';
+import { readSunDay, stepTime } from '@/src/engines/sunDay';
+import { cachedSunDay } from '@/src/hooks/sunDayCache';
+import { useTerraceSun } from '@/src/hooks/useTerraceSun';
 import { wcViewingForTerrace } from '@/src/data/worldcupVenues';
 import { CANAL_PARADE_DATE, isParadeViewTerrace, isWorldPrideLive, paradePassWindowLabel } from '@/src/data/pride';
 import { useAreaStore } from '@/src/store/areaStore';
@@ -63,6 +65,7 @@ import { useFavoritesStore } from '@/src/store/favoritesStore';
 import { usePurchaseStore } from '@/src/store/purchaseStore';
 import { useProPaywallStore } from '@/src/components/ProPaywall';
 import { haptics } from '@/src/lib/haptics';
+import { sunAfterLine, sunLine } from '@/src/lib/sunText';
 import { shareTerraceCard } from '@/src/lib/shareCard';
 import { useCrawlStore } from '@/src/store/crawlStore';
 import {
@@ -82,36 +85,8 @@ import { useSunLogStore } from '@/src/store/sunLogStore';
 import type { WCViewingInfo } from '@/src/data/worldcupVenues';
 import type { Strings } from '@/src/i18n/strings';
 
-const FACING_LABELS: Record<string, string> = {
-  N: 'North',
-  NE: 'Northeast',
-  E: 'East',
-  SE: 'Southeast',
-  S: 'South',
-  SW: 'Southwest',
-  W: 'West',
-  NW: 'Northwest',
-  All: 'All directions',
-};
-
-const CAPACITY_LABELS: Record<string, string> = {
-  S: 'Small',
-  M: 'Medium',
-  L: 'Large',
-};
-
 export function TerraceDetailSheet() {
   const t = useStrings();
-  // Uses bandForScore (bands.ts) so thresholds are never duplicated here.
-  const getScoreLabel = (s: number): string => {
-    switch (bandForScore(s)) {
-      case 'full':    return t.scoreFull;
-      case 'mostly':  return t.scoreMostly;
-      case 'partial': return t.scorePartly;
-      case 'mshade':  return t.scoreMostlyShade;
-      default:        return t.scoreShade;
-    }
-  };
   const ref = useRef<BottomSheet>(null);
   const selectedId = useSelectionStore((s) => s.selectedId);
   // Peek-card pattern: a map-pin tap selects at stage 'peek' (compact card
@@ -138,6 +113,9 @@ export function TerraceDetailSheet() {
     if (selectedId == null) return null;
     return TERRACES.find((t) => t.id === selectedId) ?? null;
   }, [selectedId]);
+
+  const outlook = useTerraceSun(terrace);
+  const live = useTimeStore((s) => s.live);
 
   // Trigger Places fetch whenever a terrace with a placeId is opened.
   // Previously gated on isPro, but opening hours are now free for all
@@ -350,18 +328,10 @@ export function TerraceDetailSheet() {
     );
   }, [terrace]);
 
-  const rangeLabel = useMemo(() => {
-    const f = fromHour.toString().padStart(2, '0');
-    const toStr = toHour.toString().padStart(2, '0');
-    return fromHour === toHour ? `${f}:00` : `${f}:00 – ${toStr}:00`;
-  }, [fromHour, toHour]);
-
   /**
    * Best 2-hour sunny window for this terrace today.
    *
-   * Computed from the same 24-hour hourly scores used by SunTimeline so
-   * the number always matches what the chart shows. We use a 2-hour
-   * window because that's a natural terrace visit duration — enough to
+   * We use a 2-hour window because that's a natural terrace visit duration — enough to
    * eat, have a drink, and not feel rushed. The result powers the
    * "Best time to visit" banner below the timeline.
    *
@@ -377,7 +347,6 @@ export function TerraceDetailSheet() {
     const dateStr = selectedDateStr(dateOffset);
     const entry = weatherByDate[dateStr];
     const hourlyWeather = entry?.data;
-    // Compute the full 24-hour score array (same as SunTimeline does internally).
     return Array.from({ length: 24 }, (_, h) =>
       computeSunScore(
         terrace,
@@ -397,69 +366,24 @@ export function TerraceDetailSheet() {
   );
 
   /**
-   * Sundowner countdown — minutes until the sun leaves this terrace,
-   * shown only for TODAY and only when the drop is ≤ 90 min away.
-   * "Now" is read once per render; the sheet re-renders on open and on
-   * any store change, which keeps the number fresh enough for a pill
-   * whose resolution is minutes.
+   * A sunny terrace close by: for when the sun leaves here, or, without sun
+   * here, for right now. Only worked out while the page is open.
    */
-  const sundownerMin = useMemo(() => {
-    if (!hourlyScores || dateOffset !== 0) return null;
-    const now = new Date();
-    const nowHour =
-      parseInt(formatInTimeZone(now, AMSTERDAM_TZ, 'HH'), 10) +
-      parseInt(formatInTimeZone(now, AMSTERDAM_TZ, 'mm'), 10) / 60;
-    return sundownerMinutes(hourlyScores, nowHour);
-  }, [hourlyScores, dateOffset]);
-
-  /**
-   * "Next sunny spot" hand-off suggestion.
-   *
-   * Conditions to show:
-   *   1. Today only (dateOffset === 0) — "in N min" is only meaningful now.
-   *   2. Origin terrace is currently sunny (score at current hour ≥ 0.5).
-   *   3. Sun leaves within ORIGIN_HORIZON_MIN (2 hours) — enough urgency.
-   *   4. findNextSunnySpot finds a qualifying candidate within 500 m.
-   *
-   * Keyed on terrace/date/weather exactly like the other score memos.
-   * Note: this runs on today only, so it reads the real wall-clock hour
-   * from inside the memo to gate condition 2 and 3 — same pattern as
-   * sundownerMin above.
-   */
-  const handoffResult = useMemo(() => {
-    // Only show for today's date — hand-off is a "right now" feature.
-    if (!terrace || !hourlyScores || dateOffset !== 0) return null;
-
-    const now = new Date();
-    const nowHour =
-      parseInt(formatInTimeZone(now, AMSTERDAM_TZ, 'HH'), 10) +
-      parseInt(formatInTimeZone(now, AMSTERDAM_TZ, 'mm'), 10) / 60;
-
-    // Gate 1: origin must currently have sun (score ≥ 0.5 at current hour).
-    const currentScore = hourlyScores[Math.floor(nowHour)] ?? 0;
-    if (currentScore < 0.5) return null;
-
-    // Gate 2: sun must be leaving within ORIGIN_HORIZON_MIN.
-    // We find the last hour the origin is sunny and compute minutes until
-    // it goes dark.
-    let lastSunnyHour = -1;
-    for (let h = Math.floor(nowHour); h <= 23; h++) {
-      if ((hourlyScores[h] ?? 0) >= 0.5) lastSunnyHour = h;
-      else break;
-    }
-    if (lastSunnyHour < 0) return null;
-    // handoffHour is the first "dark" hour: lastSunnyHour+1.
-    // Minutes until it goes dark = ((lastSunnyHour + 1) - nowHour) * 60.
-    const minutesUntilDark = ((lastSunnyHour + 1) - nowHour) * 60;
-    if (minutesUntilDark > ORIGIN_HORIZON_MIN) return null;
-
-    // Gate 3: ask the engine for the best nearby still-sunny terrace.
-    const dateStr = selectedDateStr(dateOffset);
-    const entry = weatherByDate[dateStr];
-    const hourlyWeather = entry?.data;
-
-    return findNextSunnySpot(terrace, dateStr, weatherProfile, hourlyWeather);
-  }, [terrace, hourlyScores, dateOffset, weatherProfile, weatherByDate]);
+  const pageOpen = stage === 'full';
+  const nearby = useMemo(() => {
+    if (!terrace || !outlook || !pageOpen) return null;
+    const { sun, dateStr, overcast } = outlook;
+    const after = sun.now === 'sun' && !sun.untilSunset;
+    if (sun.untilSunset && sun.now === 'sun') return null;
+    const step = after ? sun.until : sun.at;
+    const found = findNearbySun(terrace, step, TERRACES, (x) => cachedSunDay(x, dateStr, overcast));
+    if (!found) return null;
+    return {
+      ...found,
+      title: after ? t.stillSunnyAfter(stepTime(step)) : t.sunnyNearby,
+      sun: readSunDay(found.day, step),
+    };
+  }, [terrace, outlook, pageOpen, t]);
 
   /**
    * Whether to show the "Chase the sun from here" button.
@@ -467,7 +391,7 @@ export function TerraceDetailSheet() {
    * Conditions:
    *   1. Today only (dateOffset === 0) — crawl is a "right now" feature.
    *   2. Origin terrace is currently sunny (score at current hour ≥ 0.5).
-   *      We reuse hourlyScores from the existing memo; same gate as handoffResult.
+   *      We reuse hourlyScores from the existing memo.
    *
    * We do NOT run isCrawlViable() here — that would trigger a full engine
    * computation on every render of the detail sheet (≥3k scoring calls).
@@ -561,16 +485,11 @@ export function TerraceDetailSheet() {
     });
   }, [terrace, bestWindow, fromHour, toHour, score]);
 
-  /**
-   * Tapping the hand-off suggestion opens that terrace in the detail sheet.
-   * We use `selectTerrace` (from useSelectionStore) which replaces the
-   * current selectedId — Gorhom will snap to the new terrace's sheet.
-   */
-  const handleHandoffPress = useCallback(() => {
-    if (!handoffResult) return;
+  const handleNearbyPress = useCallback(() => {
+    if (!nearby) return;
     haptics.selection();
-    selectTerrace(handoffResult.terrace.id);
-  }, [handoffResult, selectTerrace]);
+    selectTerrace(nearby.terrace.id);
+  }, [nearby, selectTerrace]);
 
   const renderBackdrop = useCallback(
     (props: React.ComponentProps<typeof BottomSheetBackdrop>) => (
@@ -709,8 +628,11 @@ export function TerraceDetailSheet() {
                   {terrace.name}
                 </Text>
                 <Text style={styles.subtitle}>
-                  {terrace.area} · {FACING_LABELS[terrace.facing] ?? terrace.facing} ·{' '}
-                  {CAPACITY_LABELS[terrace.capacity] ?? terrace.capacity}
+                  {[
+                    terrace.address || terrace.area,
+                    t.facing[terrace.facing],
+                    t.terraceSize[terrace.capacity],
+                  ].join(' · ')}
                 </Text>
               </View>
               <Pressable
@@ -743,7 +665,8 @@ export function TerraceDetailSheet() {
                   isFavorite && styles.favoriteButtonActive,
                   pressed && styles.favoriteButtonPressed,
                 ]}
-                accessibilityLabel={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+                accessibilityRole="button"
+                accessibilityLabel={isFavorite ? t.removeFavourite : t.addFavourite}
                 hitSlop={8}
               >
                 <Text
@@ -755,11 +678,62 @@ export function TerraceDetailSheet() {
                   {isFavorite ? '♥' : '♡'}
                 </Text>
               </Pressable>
-              <View style={[styles.scoreChip, { backgroundColor: scoreToColor(score) }]}>
-                <Text style={styles.scorePct}>{Math.round(score * 100)}</Text>
-                <Text style={styles.scoreUnit}>%</Text>
-              </View>
             </View>
+
+            {outlook ? <SunHeadline outlook={outlook} isNow={live} t={t} /> : null}
+
+            <View style={styles.mainActions}>
+              <Pressable
+                onPress={handleNavigate}
+                style={({ pressed }) => [
+                  styles.mainAction,
+                  styles.directions,
+                  pressed && styles.actionPressed,
+                ]}
+                accessibilityRole="button"
+              >
+                <Text style={styles.directionsText}>{t.getDirections}</Text>
+              </Pressable>
+              <Pressable
+                onPress={handleShare}
+                style={({ pressed }) => [
+                  styles.mainAction,
+                  styles.shareAction,
+                  pressed && styles.actionPressed,
+                ]}
+                accessibilityRole="button"
+              >
+                <Text style={styles.shareActionText}>{t.share}</Text>
+              </Pressable>
+            </View>
+
+            {/* Reserve-a-table CTA — only when this terrace has a verified
+                reservationUrl. Sits with
+                the other things you'd do to actually go. */}
+            {terrace.reservationUrl ? (
+              <Pressable
+                onPress={handleReserve}
+                style={({ pressed }) => [
+                  styles.actionReserve,
+                  pressed && styles.actionPressed,
+                ]}
+                accessibilityRole="link"
+                accessibilityLabel={t.reserveTable}
+              >
+                <Text style={styles.actionReserveText}>🍽  {t.reserveTable}</Text>
+              </Pressable>
+            ) : null}
+
+            {/* Photo strip — for Pro users with photos loaded, shows
+                the carousel. For free users, shows a locked teaser
+                placeholder so the feature is discoverable. */}
+            <PhotoStrip
+              photoNames={placeDetails?.photoNames ?? []}
+              loading={placeEntry?.status === 'loading'}
+              isPro={isPro}
+              hasPlaceId={!!terrace.placeId}
+              onProLockPress={() => showPaywall('photos')}
+            />
 
             {/* Google Places card — rating + reviews are now FREE
                 (pre-imported into terraces.json so no runtime API cost).
@@ -775,22 +749,41 @@ export function TerraceDetailSheet() {
               onProLockPress={() => showPaywall('ratings')}
             />
 
-            {/* Photo strip — for Pro users with photos loaded, shows
-                the carousel. For free users, shows a locked teaser
-                placeholder so the feature is discoverable. */}
-            <PhotoStrip
-              photoNames={placeDetails?.photoNames ?? []}
-              loading={placeEntry?.status === 'loading'}
-              isPro={isPro}
-              hasPlaceId={!!terrace.placeId}
-              onProLockPress={() => showPaywall('photos')}
-            />
+            <View style={styles.factRow}>
+              <Text style={styles.factLabel}>{t.zonnieScore}</Text>
+              <Text style={styles.factValue}>{t.scoreOf100(Math.round(score * 100))}</Text>
+            </View>
 
-            <Text style={styles.sectionLabel}>{t.sunToday}</Text>
-            <SunTimeline terrace={terrace} />
-            <Text style={styles.scoreLabelText}>
-              {rangeLabel}: <Text style={styles.scoreLabelStrong}>{getScoreLabel(score)}</Text>
-            </Text>
+            {nearby ? (
+              <>
+                <Text style={styles.nearbyTitle}>{nearby.title}</Text>
+                <Pressable
+                  onPress={handleNearbyPress}
+                  style={({ pressed }) => [styles.nearbyCard, pressed && styles.actionPressed]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${nearby.terrace.name}. ${sunLine(nearby.sun, t)}`}
+                >
+                  <View style={styles.nearbyTop}>
+                    <Text style={styles.nearbyName} numberOfLines={1}>
+                      {nearby.terrace.name}
+                    </Text>
+                    <Text style={styles.nearbyDistance}>
+                      {t.metresAway(Math.max(10, Math.round(nearby.metres / 10) * 10))}
+                    </Text>
+                  </View>
+                  <Text style={styles.nearbyLine}>{sunLine(nearby.sun, t)}</Text>
+                  {outlook ? (
+                    <DayBar
+                      day={nearby.day}
+                      from={outlook.range.from}
+                      to={outlook.range.to}
+                      at={outlook.sun.at}
+                      height={8}
+                    />
+                  ) : null}
+                </Pressable>
+              </>
+            ) : null}
 
             {/* Best-window banner — the single most actionable insight
                 in the detail sheet. Answers "when should I go?" with a
@@ -825,49 +818,9 @@ export function TerraceDetailSheet() {
               </Pressable>
             ) : null}
 
-            {/* Sundowner countdown — urgency pill when the sun leaves this
-                terrace within 90 minutes (today only). The fact someone
-                announces to the table. */}
-            {sundownerMin != null ? (
-              <View style={styles.sundownerPill}>
-                <Text style={styles.sundownerText}>
-                  {t.sundownerLeaves(sundownerMin)}
-                </Text>
-              </View>
-            ) : null}
-
-            {/* Next sunny spot hand-off — shown directly below the sundowner
-                pill when: we're on today's date, the origin has sun now, sun
-                leaves within 2 hours, and there's a nearby still-sunny
-                terrace. Tapping selects that terrace. Hidden otherwise. */}
-            {handoffResult != null ? (
-              <Pressable
-                onPress={handleHandoffPress}
-                style={({ pressed }) => [
-                  styles.handoffRow,
-                  pressed && styles.handoffRowPressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel={t.nextSunnySpot(
-                  handoffResult.terrace.name,
-                  `${handoffResult.sunnyUntilHour.toString().padStart(2, '0')}:00`,
-                  handoffResult.walkMinutes,
-                )}
-              >
-                <Text style={styles.handoffText}>
-                  {t.nextSunnySpot(
-                    handoffResult.terrace.name,
-                    `${handoffResult.sunnyUntilHour.toString().padStart(2, '0')}:00`,
-                    handoffResult.walkMinutes,
-                  )}
-                </Text>
-              </Pressable>
-            ) : null}
-
             {/* "Chase the sun from here" — shown when: today + currently sunny.
-                Opens the full multi-stop crawl sheet. Complements the single-hop
-                handoff row above; the two are independent (one shows, both show,
-                or neither shows depending on conditions).
+                Opens the full multi-stop crawl sheet. Complements the single
+                terrace close by, above.
                 We only show it when the crawl sheet is NOT already open for
                 this session — avoids a confusing double-tap pattern. */}
             {showCrawlButton && !crawlIsOpen ? (
@@ -1019,17 +972,6 @@ export function TerraceDetailSheet() {
               </Pressable>
             </View>
 
-            <Pressable
-              onPress={handleShare}
-              style={({ pressed }) => [
-                styles.actionShare,
-                pressed && styles.actionPressed,
-              ]}
-              accessibilityLabel={t.share}
-            >
-              <Text style={styles.actionShareText}>{t.share}</Text>
-            </Pressable>
-
             {/* Sun Run — plan a run starting from this terrace. */}
             <Pressable
               onPress={handleSunRun}
@@ -1042,38 +984,65 @@ export function TerraceDetailSheet() {
             >
               <Text style={styles.actionShareText}>{t.sunRunFromHere}</Text>
             </Pressable>
-
-            {/* Reserve-a-table CTA — only when this terrace has a verified
-                reservationUrl. Burnt fill so it reads as a strong booking
-                intent, distinct from the amber Get Directions primary below it. */}
-            {terrace.reservationUrl ? (
-              <Pressable
-                onPress={handleReserve}
-                style={({ pressed }) => [
-                  styles.actionReserve,
-                  pressed && styles.actionPressed,
-                ]}
-                accessibilityRole="link"
-                accessibilityLabel={t.reserveTable}
-              >
-                <Text style={styles.actionReserveText}>🍽  {t.reserveTable}</Text>
-              </Pressable>
-            ) : null}
-
-            <Pressable
-              onPress={handleNavigate}
-              style={({ pressed }) => [
-                styles.actionPrimary,
-                pressed && styles.actionPressed,
-              ]}
-            >
-              <Text style={styles.actionText}>{t.getDirections}</Text>
-            </Pressable>
           </>
         ) : null}
       </BottomSheetScrollView>
     </BottomSheet>
   );
+}
+
+/** Hours between labels under the day bar. */
+const TICK_HOURS = 3;
+
+/** "Sun until 15:15", what follows, and the day it is read from. */
+function SunHeadline({
+  outlook,
+  isNow,
+  t,
+}: {
+  outlook: NonNullable<ReturnType<typeof useTerraceSun>>;
+  isNow: boolean;
+  t: Strings;
+}) {
+  const { day, sun, range } = outlook;
+  const after = sunAfterLine(sun, t);
+  const pct = (step: number) => ((step - range.from) / (range.to - range.from)) * 100;
+  const mark = pct(sun.at);
+  const markLabel = isNow ? `${t.now}, ${stepTime(sun.at)}` : stepTime(sun.at);
+  const ticks: number[] = [];
+  for (let s = range.from; s <= range.to; s += TICK_HOURS * 4) ticks.push(s);
+
+  return (
+    <View style={styles.sunBlock}>
+      <Text style={styles.sunLine} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit>
+        {sunLine(sun, t)}
+      </Text>
+      {after ? <Text style={styles.sunAfter}>{after}</Text> : null}
+      <View style={styles.dayBar}>
+        <DayBar day={day} from={range.from} to={range.to} at={sun.at} height={36} radius={radii.sm} />
+      </View>
+      <View style={styles.ticks} importantForAccessibility="no-hide-descendants">
+        {ticks
+          .filter((s) => mark < 0 || mark > 100 || Math.abs(pct(s) - mark) > 20)
+          .map((s) => (
+            <Text key={s} style={[styles.tick, tickPosition(pct(s))]}>
+              {stepTime(s)}
+            </Text>
+          ))}
+        {mark >= 0 && mark <= 100 ? (
+          <Text style={[styles.tick, styles.tickNow, tickPosition(mark)]}>{markLabel}</Text>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+const TICK_WIDTH = 90;
+/** Centred under its moment, but kept inside the bar at both ends. */
+function tickPosition(pct: number) {
+  if (pct < 12) return { left: 0, textAlign: 'left' as const };
+  if (pct > 88) return { right: 0, textAlign: 'right' as const };
+  return { left: `${pct}%` as const, marginLeft: -TICK_WIDTH / 2, textAlign: 'center' as const };
 }
 
 interface PlacesCardProps {
@@ -1486,13 +1455,14 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   name: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xxl,
+    fontFamily: fonts.bodySemibold,
+    fontSize: fontSizes.lg,
     color: palette.ink,
   },
   subtitle: {
     fontFamily: fonts.body,
-    fontSize: fontSizes.sm,
+    fontSize: fontSizes.md,
+    lineHeight: 21,
     color: palette.inkSoft,
     marginTop: spacing.xs,
   },
@@ -1518,27 +1488,77 @@ const styles = StyleSheet.create({
   favoriteIconActive: {
     color: palette.cream,
   },
-  scoreChip: {
-    minWidth: 64,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
+  sunBlock: { marginTop: spacing.lg },
+  sunLine: {
+    fontFamily: fonts.displayBold,
+    fontSize: fontSizes.display,
+    lineHeight: 44,
+    letterSpacing: -0.4,
+    color: palette.ink,
+  },
+  sunAfter: {
+    fontFamily: fonts.body,
+    fontSize: fontSizes.lg,
+    lineHeight: 24,
+    color: palette.inkSoft,
+  },
+  dayBar: { marginTop: spacing.md },
+  ticks: { height: 20, marginTop: spacing.sm - 2 },
+  tick: {
+    position: 'absolute',
+    width: TICK_WIDTH,
+    fontFamily: fonts.body,
+    fontSize: fontSizes.sm,
+    color: palette.inkSoft,
+    fontVariant: ['tabular-nums'],
+  },
+  tickNow: { fontFamily: fonts.bodySemibold, color: palette.ink },
+  mainActions: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
+  mainAction: {
+    minHeight: 52,
     borderRadius: radii.md,
     alignItems: 'center',
-    flexDirection: 'row',
     justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
   },
-  scorePct: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xl,
-    color: palette.white,
+  directions: { flex: 2, backgroundColor: palette.cocoa },
+  directionsText: { fontFamily: fonts.bodySemibold, fontSize: fontSizes.md, color: palette.white },
+  shareAction: { flex: 1, borderWidth: 1, borderColor: palette.cocoa },
+  shareActionText: { fontFamily: fonts.bodySemibold, fontSize: fontSizes.md, color: palette.cocoa },
+  factRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: spacing.md,
+    paddingVertical: spacing.md,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: palette.mist,
   },
-  scoreUnit: {
+  factLabel: { fontFamily: fonts.body, fontSize: fontSizes.md, color: palette.inkSoft },
+  factValue: { fontFamily: fonts.bodySemibold, fontSize: fontSizes.md, color: palette.ink },
+  nearbyTitle: {
     fontFamily: fonts.bodySemibold,
-    fontSize: fontSizes.sm,
-    color: palette.white,
-    marginLeft: 1,
-    marginTop: 4,
+    fontSize: fontSizes.lg,
+    color: palette.ink,
+    marginTop: spacing.lg,
+    marginBottom: spacing.sm,
   },
+  nearbyCard: {
+    borderWidth: 1,
+    borderColor: palette.mist,
+    borderRadius: radii.md,
+    padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  nearbyTop: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
+  nearbyName: {
+    flex: 1,
+    fontFamily: fonts.bodySemibold,
+    fontSize: fontSizes.md,
+    color: palette.ink,
+  },
+  nearbyDistance: { fontFamily: fonts.body, fontSize: fontSizes.md, color: palette.inkSoft },
+  nearbyLine: { fontFamily: fonts.displayBold, fontSize: fontSizes.xl, color: palette.ink },
   sectionLabel: {
     fontFamily: fonts.bodySemibold,
     fontSize: fontSizes.xs,
@@ -1548,21 +1568,10 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     marginBottom: spacing.xs,
   },
-  scoreLabelText: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.sm,
-    color: palette.inkSoft,
-    paddingHorizontal: spacing.lg,
-  },
-  scoreLabelStrong: {
-    fontFamily: fonts.bodySemibold,
-    color: palette.ink,
-  },
   infoChipRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.xs,
-    paddingHorizontal: spacing.lg,
     marginTop: spacing.sm,
   },
   infoChip: {
@@ -1683,13 +1692,6 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     alignItems: 'center',
   },
-  actionPrimary: {
-    backgroundColor: palette.amber,
-    paddingVertical: spacing.md,
-    borderRadius: radii.md,
-    alignItems: 'center',
-    marginTop: spacing.sm,
-  },
   actionSecondary: {
     backgroundColor: palette.sandDeep,
   },
@@ -1710,7 +1712,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: spacing.sm,
-    marginHorizontal: spacing.lg,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     backgroundColor: palette.cream,
@@ -1749,33 +1750,18 @@ const styles = StyleSheet.create({
   bestWindowScoreText: {
     fontFamily: fonts.displayBold,
     fontSize: fontSizes.xl,
-    color: palette.white,
+    color: palette.ink,
   },
   bestWindowScoreUnit: {
     fontFamily: fonts.bodySemibold,
     fontSize: fontSizes.sm,
-    color: palette.white,
+    color: palette.ink,
     marginLeft: 1,
     marginBottom: 2,
   },
   // Sundowner countdown — amber urgency pill. Mustard ground + ink text
   // so it reads as "warm warning", distinct from the cream best-window
   // card above it and the neutral info chips below.
-  sundownerPill: {
-    alignSelf: 'flex-start',
-    marginTop: spacing.sm,
-    marginHorizontal: spacing.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-    backgroundColor: palette.mustard,
-  },
-  sundownerText: {
-    fontFamily: fonts.bodySemibold,
-    fontSize: fontSizes.sm,
-    lineHeight: Math.round(fontSizes.sm * 1.3),
-    color: palette.ink,
-  },
   // Share button — full-width secondary, sits between the two-up row and
   // the primary "Get Directions" CTA. Peach border + ink text so it reads
   // as brand-adjacent without competing with the amber primary.
@@ -1908,32 +1894,12 @@ const styles = StyleSheet.create({
   // natural continuation of the urgency signal above it ("sun leaving
   // soon AND here's where to go"). The chevron "→" is baked into the
   // i18n string (nextSunnySpot) so no separate icon element is needed.
-  handoffRow: {
-    marginTop: spacing.xs,
-    marginHorizontal: spacing.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.md,
-    backgroundColor: palette.cream,
-    borderWidth: 1,
-    borderColor: palette.peach,
-  },
-  handoffRowPressed: {
-    opacity: 0.75,
-  },
-  handoffText: {
-    fontFamily: fonts.bodyMedium,
-    fontSize: fontSizes.sm,
-    color: palette.ink,
-    lineHeight: Math.round(fontSizes.sm * 1.4),
-  },
 
   // "Chase the sun from here" button — appears below the handoff row when
   // the user is on today and the origin is currently sunny. Burnt fill so
   // it reads as a strong call-to-action distinct from the cream handoff row.
   crawlButton: {
     marginTop: spacing.sm,
-    marginHorizontal: spacing.lg,
     paddingVertical: spacing.md,
     borderRadius: radii.md,
     backgroundColor: palette.burnt,

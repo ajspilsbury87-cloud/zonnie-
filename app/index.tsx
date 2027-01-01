@@ -8,7 +8,7 @@ import { SunRunSheet } from '@/src/components/SunRunSheet';
 import { SunStatsSheet } from '@/src/components/SunStatsSheet';
 import { FilterChips } from '@/src/components/FilterChips';
 import { LandingPage } from '@/src/components/LandingPage';
-import { SunLegend } from '@/src/components/SunLegend';
+import { SunKey } from '@/src/components/SunKey';
 import { MainSheet } from '@/src/components/MainSheet';
 import { ProPaywall } from '@/src/components/ProPaywall';
 import { ShortlistBar } from '@/src/components/ShortlistBar';
@@ -17,6 +17,7 @@ import { TerracePeekCard } from '@/src/components/TerracePeekCard';
 import { ZonnieMap } from '@/src/components/ZonnieMap';
 import type { ScoredTerrace } from '@/src/hooks/useScoredTerraces';
 import { cachedHourScore } from '@/src/hooks/scoreCache';
+import { warmSunDays } from '@/src/hooks/sunDayCache';
 import { TERRACES } from '@/src/data/terraces';
 import { haptics } from '@/src/lib/haptics';
 import { useLandingStore } from '@/src/store/landingStore';
@@ -34,6 +35,7 @@ export default function Index() {
   useEffect(() => {
     if (preWarmDoneRef.current) return;
     preWarmDoneRef.current = true;
+    let stopWarming: (() => void) | undefined;
     const task = InteractionManager.runAfterInteractions(() => {
       const pastSunset = isPastSunsetAmsterdam();
       const dateStr = pastSunset ? selectedDateStr(1) : todayAmsterdamDateStr();
@@ -47,8 +49,13 @@ export default function Index() {
           cachedHourScore(terrace as any, h, dateStr, hourlyWeather?.[h]);
         }
       }
+      // The map and list open on today, also after sunset.
+      stopWarming = warmSunDays(TERRACES, todayAmsterdamDateStr());
     });
-    return () => task.cancel();
+    return () => {
+      task.cancel();
+      stopWarming?.();
+    };
   }, []);
 
   const select = useSelectionStore((s) => s.select);
@@ -111,7 +118,7 @@ export default function Index() {
   //   1. ZonnieMap          — base map layer
   //   2. MainSheet          — bottom sheet over the map
   //   3. FilterChips        — floating chip row above the map, below detail sheet
-  //   4. SunLegend          — left-edge colour key, same gate as FilterChips
+  //   4. SunKey             — what the colours mean, same gate as FilterChips
   //   5. LandingPage        — Home overlay — when visible (no zIndex; order is the stack)
   //   6. TerracePeekCard    — compact pin-tap preview, floats over map + MainSheet
   //   7. TerraceDetailSheet — opens ABOVE Home so detail works over Home
@@ -140,13 +147,13 @@ export default function Index() {
           <FilterChips />
         </ErrorBoundary>
       ) : null}
-      {/* SunLegend — collapsible colour key on the left edge of the map.
+      {/* SunKey — what the sun colours mean, on the left edge of the map.
           Same visibility gate as FilterChips: only shown on the live map
           (no home overlay, no full detail sheet open). Placed before
           TerraceDetailSheet so the detail sheet renders above it. */}
       {!landingVisible && !detailSheetOpen ? (
-        <ErrorBoundary surface="SunLegend">
-          <SunLegend />
+        <ErrorBoundary surface="SunKey">
+          <SunKey />
         </ErrorBoundary>
       ) : null}
       {/* Kept MOUNTED and hidden with display:none while the map is active:

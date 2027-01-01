@@ -482,7 +482,7 @@ export interface BestWindow {
  * Find the best contiguous sunny window for a terrace on a given day.
  *
  * Accepts a pre-computed array of 24 hourly scores (one per hour 0–23)
- * so callers that already have the hourly array (e.g. SunTimeline, the
+ * so callers that already have the hourly array (e.g. the
  * detail sheet) don't trigger a redundant scoring pass.
  *
  * Algorithm: sliding window of `windowHours` hours, scored by average.

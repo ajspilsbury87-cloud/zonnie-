@@ -7,13 +7,11 @@
  * full TerraceDetailSheet (`expand()`); tapping ✕ or the map background
  * dismisses it (`clear()` — the map-background part lives in ZonnieMap).
  *
- * Contents: terrace name (Fraunces), area · "sun until HH:00", and the
- * same warm score chip the detail sheet leads with.
+ * Contents: name and area, "Sun until 15:15" as the headline, and the day bar.
  *
  * Perf notes (this app has burned itself on JS-thread saturation before):
  *   - Mounted only while a peek is active — zero cost otherwise.
- *   - Scoring work per open = one computeRangeScore + 24 computeSunScore
- *     calls, a small fraction of what opening the detail sheet costs.
+ *   - The sun day is the one the map already worked out (sunDayCache).
  *   - The slide-up uses reanimated shared values + withTiming (same
  *     pattern as LandingPage), so the animation runs on the UI thread —
  *     no per-frame JS work.
@@ -32,22 +30,18 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { TERRACES } from '@/src/data/terraces';
-import { getBuildingsForTerrace } from '@/src/data/buildings';
-import { getTreesForTerrace } from '@/src/data/trees';
-import { computeRangeScore, computeSunScore } from '@/src/engines/scoring';
-import { formatHour, sunUntilHour } from '@/src/engines/sunUntil';
 import type { Terrace } from '@/src/engines/types';
+import { DayBar } from '@/src/components/DayBar';
+import { useTerraceSun } from '@/src/hooks/useTerraceSun';
 import { haptics } from '@/src/lib/haptics';
+import { sunLine } from '@/src/lib/sunText';
 import { useSelectionStore } from '@/src/store/selectionStore';
-import { selectedDateStr, useTimeStore } from '@/src/store/timeStore';
-import { useWeatherStore } from '@/src/store/weatherStore';
 import { useStrings } from '@/src/i18n/useStrings';
 import {
   fonts,
   fontSizes,
   palette,
   radii,
-  scoreToColor,
   spacing,
 } from '@/src/theme/tokens';
 
@@ -72,53 +66,7 @@ function PeekCardBody({ terrace }: { terrace: Terrace }) {
   const insets = useSafeAreaInsets();
   const expand = useSelectionStore((s) => s.expand);
   const clear = useSelectionStore((s) => s.clear);
-  const dateOffset = useTimeStore((s) => s.dateOffset);
-  const fromHour = useTimeStore((s) => s.fromHour);
-  const toHour = useTimeStore((s) => s.toHour);
-  const weatherProfile = useTimeStore((s) => s.weatherProfile);
-  const weatherByDate = useWeatherStore((s) => s.byDate);
-
-  // Static per-terrace context — cheap table lookups, but resolved once
-  // and shared by both scoring memos below.
-  const buildings = useMemo(() => getBuildingsForTerrace(terrace.id), [terrace.id]);
-  const trees = useMemo(() => getTreesForTerrace(terrace.id), [terrace.id]);
-
-  // Same scoring inputs as TerraceDetailSheet so the chip here always
-  // matches the chip the user sees after expanding.
-  const score = useMemo(() => {
-    const dateStr = selectedDateStr(dateOffset);
-    const entry = weatherByDate[dateStr];
-    const hourlyWeather = entry?.status === 'ready' ? entry.data : undefined;
-    return computeRangeScore(
-      terrace,
-      fromHour,
-      toHour,
-      dateStr,
-      weatherProfile,
-      hourlyWeather,
-      buildings,
-      trees,
-    );
-  }, [terrace, buildings, trees, dateOffset, fromHour, toHour, weatherProfile, weatherByDate]);
-
-  /** "Sun until HH:00" from the visit-window start, or null when shaded. */
-  const sunUntil = useMemo(() => {
-    const dateStr = selectedDateStr(dateOffset);
-    const entry = weatherByDate[dateStr];
-    const hourlyWeather = entry?.status === 'ready' ? entry.data : undefined;
-    const hourlyScores = Array.from({ length: 24 }, (_, h) =>
-      computeSunScore(
-        terrace,
-        h,
-        dateStr,
-        weatherProfile,
-        hourlyWeather?.[h],
-        buildings,
-        trees,
-      ).score,
-    );
-    return sunUntilHour(hourlyScores, fromHour);
-  }, [terrace, buildings, trees, dateOffset, fromHour, weatherProfile, weatherByDate]);
+  const outlook = useTerraceSun(terrace);
 
   const handleExpand = useCallback(() => {
     haptics.light();
@@ -186,7 +134,7 @@ function PeekCardBody({ terrace }: { terrace: Terrace }) {
     transform: [{ translateY: translateY.value + dragY.value }],
   }));
 
-  const sunLine = sunUntil != null ? t.peekSunUntil(formatHour(sunUntil)) : t.peekInShade;
+  const headline = outlook ? sunLine(outlook.sun, t) : '';
 
   return (
     <GestureDetector gesture={panGesture}>
@@ -198,7 +146,7 @@ function PeekCardBody({ terrace }: { terrace: Terrace }) {
           onPress={handleExpand}
           style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
           accessibilityRole="button"
-          accessibilityLabel={terrace.name}
+          accessibilityLabel={`${terrace.name}. ${headline}`}
           accessibilityHint={t.peekOpenA11y}
         >
           {/* Grabber — signals the card is draggable, same visual language
@@ -206,16 +154,12 @@ function PeekCardBody({ terrace }: { terrace: Terrace }) {
           <View style={styles.grabber} />
           <View style={styles.row}>
             <View style={styles.textCol}>
-              <Text style={styles.name} numberOfLines={1}>
-                {terrace.name}
-              </Text>
               <Text style={styles.subtitle} numberOfLines={1}>
-                {terrace.area}  ·  {sunLine}
+                <Text style={styles.name}>{terrace.name}</Text> · {terrace.area}
               </Text>
-            </View>
-            <View style={[styles.scoreChip, { backgroundColor: scoreToColor(score) }]}>
-              <Text style={styles.scorePct}>{Math.round(score * 100)}</Text>
-              <Text style={styles.scoreUnit}>%</Text>
+              <Text style={styles.headline} numberOfLines={1} adjustsFontSizeToFit>
+                {headline}
+              </Text>
             </View>
             <Pressable
               onPress={handleDismiss}
@@ -227,6 +171,17 @@ function PeekCardBody({ terrace }: { terrace: Terrace }) {
               <Text style={styles.closeGlyph}>✕</Text>
             </Pressable>
           </View>
+          {outlook ? (
+            <View style={styles.bar}>
+              <DayBar
+                day={outlook.day}
+                from={outlook.range.from}
+                to={outlook.range.to}
+                at={outlook.sun.at}
+                height={12}
+              />
+            </View>
+          ) : null}
         </Pressable>
       </Animated.View>
     </GestureDetector>
@@ -272,7 +227,7 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: spacing.md,
   },
   textCol: {
@@ -280,39 +235,22 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   name: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.lg,
+    fontFamily: fonts.bodySemibold,
     color: palette.ink,
   },
   subtitle: {
     fontFamily: fonts.body,
-    fontSize: fontSizes.sm,
+    fontSize: fontSizes.md,
     color: palette.inkSoft,
+  },
+  headline: {
+    fontFamily: fonts.displayBold,
+    fontSize: fontSizes.xxl,
+    lineHeight: 34,
+    color: palette.ink,
     marginTop: 2,
   },
-  // Smaller sibling of the detail sheet's score chip — same colour scale
-  // so the number carries over 1:1 when the card expands.
-  scoreChip: {
-    minWidth: 52,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs + 2,
-    borderRadius: radii.md,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  scorePct: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.lg,
-    color: palette.white,
-  },
-  scoreUnit: {
-    fontFamily: fonts.bodySemibold,
-    fontSize: fontSizes.xs,
-    color: palette.white,
-    marginLeft: 1,
-    marginTop: 3,
-  },
+  bar: { marginTop: spacing.sm, marginRight: spacing.xs },
   closeBtn: {
     width: 28,
     height: 28,

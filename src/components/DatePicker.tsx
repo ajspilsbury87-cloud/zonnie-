@@ -122,24 +122,23 @@ function weatherBand(quality: number): WeatherBand {
   return 'poor';
 }
 
-// Warmth bar — full-strength brand colors: deep terracotta (great) fading to
-// a muted taupe (poor). Mirrors the map-pin warmth language.
+// Day bar: the same sun scale as the map (gold = sun, grey = none).
 const BAR_COLOR: Record<WeatherBand, string> = {
-  great: palette.terracotta,
-  good: palette.burnt,
-  fair: palette.orange,
-  meh: palette.mustard,
-  poor: palette.mistDeep,
+  great: palette.sun,
+  good: palette.sun,
+  fair: palette.sunPart,
+  meh: palette.sunPart,
+  poor: palette.shade,
 };
 
 // Chip wash — light tints of the same bands. Picker-specific surface colors
 // (not core palette tokens) so the row stays soft against the cream sheet.
 const WASH_COLOR: Record<WeatherBand, string> = {
-  great: '#F2C7B3',
-  good: '#F6D3BE',
-  fair: '#FAE4CA',
-  meh: '#FBEFCF',
-  poor: '#EDE8DE',
+  great: '#FDE3B3',
+  good: '#FDEBC8',
+  fair: '#FDF5DC',
+  meh: '#FDF5DC',
+  poor: '#EFECE7',
 };
 
 export function DatePicker() {

@@ -8,24 +8,29 @@ import { usePurchaseStore, FEATURES_UNLOCKED } from '@/src/store/purchaseStore';
 import { useProPaywallStore } from '@/src/components/ProPaywall';
 
 import { DatePicker } from '@/src/components/DatePicker';
+import { DayBar } from '@/src/components/DayBar';
 import { SearchBox } from '@/src/components/SearchBox';
 import { WeatherStrip } from '@/src/components/WeatherStrip';
-import { TimeRangeQuickPicker } from '@/src/components/TimeRangeScrubber';
+import { TimeSlider } from '@/src/components/TimeSlider';
 import { useScoredTerraces, type ScoredTerrace } from '@/src/hooks/useScoredTerraces';
 import { useUserLocation } from '@/src/hooks/useUserLocation';
 import { AMSTERDAM_LAT, AMSTERDAM_LNG, AMSTERDAM_TZ } from '@/src/engines/scoring';
-import { bandForScore } from '@/src/engines/bands';
+import { toSections, toSingleList, type ListEntry } from '@/src/engines/listSections';
+import { inMapArea, isWholeCity } from '@/src/engines/mapArea';
 import { isGreyWindow, nextSunnyHour } from '@/src/engines/sadPath';
 import { sunsetHour } from '@/src/engines/solar';
+import { daylightRange, stepTime } from '@/src/engines/sunDay';
 import { selectedDateStr, useTimeStore } from '@/src/store/timeStore';
 import { useWeatherStore } from '@/src/store/weatherStore';
 import { haptics } from '@/src/lib/haptics';
+import { stepsText, sunLine } from '@/src/lib/sunText';
 import { useHint } from '@/src/onboarding/useHint';
 import { useStrings } from '@/src/i18n/useStrings';
 import { useAreaStore } from '@/src/store/areaStore';
+import { useMapAreaStore } from '@/src/store/mapAreaStore';
 import { useSearchStore } from '@/src/store/searchStore';
 import { useSelectionStore } from '@/src/store/selectionStore';
-import { fonts, fontSizes, palette, radii, scoreToColor, spacing } from '@/src/theme/tokens';
+import { fonts, fontSizes, palette, radii, spacing } from '@/src/theme/tokens';
 
 // LayoutAnimation needs an explicit opt-in on Android's old architecture;
 // harmless no-op elsewhere.
@@ -33,15 +38,12 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-// Row pitch used by selectedId → scroll-to-top math. Keep in sync with
-// the row's natural height (paddingVertical * 2 + name lineHeight +
-// subtitle lineHeight + marginTop). Doesn't need to be exact — slight
-// drift just means the row lands a few px off, which is fine.
-const ROW_HEIGHT = 65;
-
 interface RowProps {
-  rank: number;
   item: ScoredTerrace;
+  /** 'next' puts the time the sun arrives up front. */
+  look: 'now' | 'next';
+  /** Ends of the day bar, as steps. */
+  range: { from: number; to: number };
   isSelected: boolean;
   onPress?: (item: ScoredTerrace) => void;
   showDistance?: boolean;
@@ -54,8 +56,9 @@ interface RowProps {
 }
 
 const Row = memo(function Row({
-  rank,
   item,
+  look,
+  range,
   isSelected,
   onPress,
   showDistance,
@@ -63,25 +66,19 @@ const Row = memo(function Row({
   isShortlisted,
   onLongPress,
 }: RowProps) {
-  const { terrace, score, distanceM } = item;
+  const { terrace, score, distanceM, day, sun } = item;
   const t = useStrings();
-  const pct = Math.round(score * 100);
-  const color = scoreToColor(score);
-  // Localized band label — scoreLabel() from the engine is Dutch-only and
-  // leaked "Grotendeels zonnig" into the English UI.
-  const bandText = {
-    full: t.scoreFull,
-    mostly: t.scoreMostly,
-    partial: t.scorePartly,
-    mshade: t.scoreMostlyShade,
-    shade: t.scoreShade,
-  }[bandForScore(score)];
-
   const distLabel = showDistance && distanceM != null
     ? distanceM < 1000
       ? `${Math.round(distanceM)} m`
       : `${(distanceM / 1000).toFixed(1)} km`
     : null;
+  const where = [distLabel, terrace.area].filter(Boolean).join(' · ');
+  const howLong = look === 'next' && sun.next
+    ? t.timeFor(stepsText(sun.next.until - sun.next.from, t))
+    : sun.now === 'sun'
+      ? t.timeLeft(stepsText(sun.until - sun.at, t))
+      : null;
   return (
     <TouchableOpacity
       onPress={() => {
@@ -99,33 +96,74 @@ const Row = memo(function Row({
       }}
       activeOpacity={0.6}
       style={[styles.row, isSelected && styles.rowSelected]}
+      accessibilityRole="button"
     >
-      {/* In shortlist mode, replace rank number with a checkbox. */}
       {isSelectingShortlist ? (
         <View style={[styles.checkbox, isShortlisted && styles.checkboxChecked]}>
           {isShortlisted ? <Text style={styles.checkboxTick}>✓</Text> : null}
         </View>
+      ) : null}
+      {look === 'next' && sun.next ? (
+        <>
+          <Text style={styles.startTime}>{stepTime(sun.next.from)}</Text>
+          <View style={styles.rowBody}>
+            <Text style={styles.nextName} numberOfLines={1}>
+              {terrace.name}
+            </Text>
+            <Text style={styles.where} numberOfLines={1}>
+              {howLong} · {where}
+            </Text>
+          </View>
+        </>
       ) : (
-        <Text style={styles.rank}>{rank}</Text>
+        <View style={styles.rowBody}>
+          <View style={styles.line}>
+            <Text style={[styles.where, styles.grow]} numberOfLines={1}>
+              <Text style={styles.name}>{terrace.name}</Text> · {where}
+            </Text>
+            <Text style={styles.small}>{t.scoreShort(Math.round(score * 100))}</Text>
+          </View>
+          <View style={styles.line}>
+            <Text style={[styles.sunLine, styles.grow]} numberOfLines={1}>
+              {sunLine(sun, t)}
+            </Text>
+            {howLong ? <Text style={styles.small}>{howLong}</Text> : null}
+          </View>
+          <View style={styles.bar}>
+            <DayBar day={day} from={range.from} to={range.to} at={sun.at} height={8} />
+          </View>
+        </View>
       )}
-      <View style={styles.rowBody}>
-        <Text style={styles.name} numberOfLines={1}>
-          {terrace.name}
-        </Text>
-        {/* Neighborhood lead — pin glyph + area is what users actually
-            scan for ("where in town is this?"). Score label + facing
-            were too noisy for the row; the score chip on the right
-            already conveys the sun band. */}
-        <Text style={styles.subtitle} numberOfLines={1}>
-          {distLabel ? `📍 ${distLabel} · ` : '📍 '}{terrace.area} · {bandText}
-        </Text>
-      </View>
-      <View style={[styles.scoreChip, { backgroundColor: color }]}>
-        <Text style={styles.scoreText}>{pct}</Text>
-      </View>
     </TouchableOpacity>
   );
 });
+
+/** Heading above a group of rows. */
+function SectionHeader({
+  entry,
+  order,
+}: {
+  entry: Extract<ListEntry<ScoredTerrace>, { type: 'header' }>;
+  order: string;
+}) {
+  const t = useStrings();
+  const title =
+    entry.key === 'next'
+      ? t.sunComesNext
+      : entry.key === 'none'
+        ? t.noSunLeft
+        : entry.count === 0
+          ? t.noneInSun
+          : t.inSunCount(entry.count);
+  return (
+    <View style={styles.sectionHeader}>
+      <Text style={styles.sectionTitle} accessibilityRole="header">
+        {title}
+      </Text>
+      {entry.key === 'now' && entry.count > 0 ? <Text style={styles.small}>{order}</Text> : null}
+    </View>
+  );
+}
 
 interface TerraceListProps {
   onSelect?: (item: ScoredTerrace) => void;
@@ -170,6 +208,7 @@ export function TerraceList({ onSelect }: TerraceListProps) {
   const matchModeOnly = useAreaStore((s) => s.matchModeOnly);
   const favoritesOnly = useAreaStore((s) => s.favoritesOnly);
   const sortByDistance = useAreaStore((s) => s.sortByDistance);
+  const hiddenGemOnly = useAreaStore((s) => s.hiddenGemOnly);
   const query = useSearchStore((s) => s.query);
   const emptyState = (() => {
     if (matchModeOnly) {
@@ -211,8 +250,19 @@ export function TerraceList({ onSelect }: TerraceListProps) {
   const toHour = useTimeStore((s) => s.toHour);
   const setRange = useTimeStore((s) => s.setRange);
   const weatherByDate = useWeatherStore((s) => s.byDate);
+  // After sunset "now" has nothing to show, so point at tomorrow.
+  const live = useTimeStore((s) => s.live);
+  const setDateOffset = useTimeStore((s) => s.setDateOffset);
+  const sunHasSet = live && ranked[0]?.sun.now === 'down' && ranked[0].sun.next == null;
+  const handleTomorrow = useCallback(() => {
+    haptics.light();
+    setDateOffset(1);
+  }, [setDateOffset]);
   const greyBanner = useMemo(() => {
-    if (!isGreyWindow(ranked[0]?.score, ranked.length)) return null;
+    if (sunHasSet) return null;
+    // The list isn't in score order, so look for the best score.
+    const best = ranked.reduce((m, s) => Math.max(m, s.score), 0);
+    if (!isGreyWindow(best, ranked.length)) return null;
     const dateStr = selectedDateStr(dateOffset);
     const entry = weatherByDate[dateStr];
     const hourly = entry?.data;
@@ -221,7 +271,39 @@ export function TerraceList({ onSelect }: TerraceListProps) {
     return backAt != null
       ? { text: t.greyWindowReturn(backAt), jumpHour: backAt, sunset }
       : { text: t.greyWindowNoMore, jumpHour: null, sunset };
-  }, [ranked, dateOffset, toHour, weatherByDate, t]);
+  }, [ranked, sunHasSet, dateOffset, toHour, weatherByDate, t]);
+
+  // ── The list follows the map ───────────────────────────────────────────
+  // Searching, favourites and the area filter already say where to look, so
+  // they win over the part of the map in view.
+  const area = useMapAreaStore((s) => s.area);
+  const showWholeCity = useMapAreaStore((s) => s.showWholeCity);
+  const hasAreaFilter = useAreaStore((s) => s.selectedRegions.size > 0);
+  const followsMap =
+    area != null &&
+    !isWholeCity(area) &&
+    !favoritesOnly &&
+    !hasAreaFilter &&
+    query.trim().length === 0;
+  const listed = useMemo(
+    () => (followsMap && area ? inMapArea(ranked, area) : ranked),
+    [ranked, area, followsMap],
+  );
+  /** The filters match terraces, just none where the map is. */
+  const noneHere = followsMap && listed.length === 0 && ranked.length > 0;
+  const handleWholeCity = useCallback(() => {
+    haptics.light();
+    showWholeCity();
+  }, [showWholeCity]);
+
+  // Same order the hook sorts in: hidden gems, then nearest, then longest sun.
+  const byDistance = !hiddenGemOnly && sortByDistance && coord != null;
+  const order = hiddenGemOnly ? t.gemsFirst : byDistance ? t.nearestFirst : t.longestFirst;
+  const entries = useMemo(
+    () => (hiddenGemOnly || byDistance ? toSingleList(listed) : toSections(listed)),
+    [listed, hiddenGemOnly, byDistance],
+  );
+  const range = useMemo(() => daylightRange(selectedDateStr(dateOffset)), [dateOffset]);
 
   const handleJumpToSun = useCallback(
     (h: number, sunset: number) => {
@@ -240,12 +322,12 @@ export function TerraceList({ onSelect }: TerraceListProps) {
   // BEFORE the commit, so an effect would be too late. One native-driven
   // animation per order change; nothing runs per-frame on the JS thread.
   const orderSig = useMemo(
-    () => ranked.slice(0, 15).map((s) => s.terrace.id).join(','),
-    [ranked],
+    () => listed.slice(0, 15).map((s) => s.terrace.id).join(','),
+    [listed],
   );
   const prevOrderSigRef = useRef<string | null>(null);
   if (prevOrderSigRef.current !== orderSig) {
-    if (prevOrderSigRef.current != null && ranked.length > 0) {
+    if (prevOrderSigRef.current != null && listed.length > 0) {
       LayoutAnimation.configureNext(
         LayoutAnimation.create(220, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity),
       );
@@ -280,7 +362,7 @@ export function TerraceList({ onSelect }: TerraceListProps) {
    * that window silently no-ops (the gesture-handler tree has handed
    * control to the modal). We instead wait for `selectedId` to flip
    * back to null (= modal dismissed via onDismiss → clear()), at which
-   * point the main sheet's FlatList is active again and scrollToOffset
+   * point the main sheet's FlatList is active again and scrollToIndex
    * lands cleanly. We remember the previous selection in a ref so we
    * know what to scroll to even after the store has been cleared.
    *
@@ -305,31 +387,53 @@ export function TerraceList({ onSelect }: TerraceListProps) {
     // selectedId went null → detail sheet dismissed. Scroll to the
     // remembered terrace.
     if (prev == null) return;
-    const idx = ranked.findIndex((s) => s.terrace.id === prev);
-    if (idx < 0) return;
-    const offset = idx * (ROW_HEIGHT + StyleSheet.hairlineWidth);
+    const index = entries.findIndex((e) => e.type === 'row' && e.item.terrace.id === prev);
+    if (index < 0) return;
     // 120ms defer: lets the modal-dismiss animation hand control back
     // to the main sheet before we issue the scroll command.
     const t = setTimeout(() => {
-      listRef.current?.scrollToOffset({ offset, animated: true });
+      listRef.current?.scrollToIndex({ index, animated: true });
     }, 120);
     return () => clearTimeout(t);
-  }, [selectedId, ranked]);
+  }, [selectedId, entries]);
 
   const renderItem = useCallback(
-    ({ item, index }: { item: ScoredTerrace; index: number }) => (
-      <Row
-        rank={index + 1}
-        item={item}
-        isSelected={item.terrace.id === stickySelectedId}
-        onPress={onSelect}
-        showDistance={sortByDistance && coord != null}
-        isSelectingShortlist={isSelectingShortlist}
-        isShortlisted={shortlistSet.has(item.terrace.id)}
-        onLongPress={handleLongPress}
-      />
-    ),
-    [onSelect, stickySelectedId, sortByDistance, coord, isSelectingShortlist, shortlistSet, handleLongPress],
+    ({ item: entry }: { item: ListEntry<ScoredTerrace> }) =>
+      entry.type === 'header' ? (
+        <SectionHeader entry={entry} order={order} />
+      ) : (
+        <Row
+          item={entry.item}
+          look={entry.look}
+          range={range}
+          isSelected={entry.item.terrace.id === stickySelectedId}
+          onPress={onSelect}
+          showDistance={sortByDistance && coord != null}
+          isSelectingShortlist={isSelectingShortlist}
+          isShortlisted={shortlistSet.has(entry.item.terrace.id)}
+          onLongPress={handleLongPress}
+        />
+      ),
+    [onSelect, order, range, stickySelectedId, sortByDistance, coord, isSelectingShortlist, shortlistSet, handleLongPress],
+  );
+
+  /**
+   * Rows below the drawn part have no known height yet: jump to an estimate,
+   * then try again once they are drawn.
+   */
+  const handleScrollFailed = useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      listRef.current?.scrollToOffset({
+        offset: info.index * info.averageItemLength,
+        animated: false,
+      });
+      setTimeout(() => {
+        if (info.index < entries.length) {
+          listRef.current?.scrollToIndex({ index: info.index, animated: true });
+        }
+      }, 120);
+    },
+    [entries.length],
   );
 
   // BottomSheetFlatList integrates with Gorhom's gesture system so the list
@@ -344,8 +448,11 @@ export function TerraceList({ onSelect }: TerraceListProps) {
     <View style={styles.container}>
       <BottomSheetFlatList
         ref={listRef}
-        data={ranked}
-        keyExtractor={(item) => String(item.terrace.id)}
+        data={entries}
+        keyExtractor={(e: ListEntry<ScoredTerrace>) =>
+          e.type === 'header' ? e.key : String(e.item.terrace.id)
+        }
+        onScrollToIndexFailed={handleScrollFailed}
         renderItem={renderItem}
         ItemSeparatorComponent={Separator}
         contentContainerStyle={[
@@ -382,10 +489,33 @@ export function TerraceList({ onSelect }: TerraceListProps) {
                 here with the day + weather, which they belong with. */}
             <DatePicker />
             <WeatherStrip />
-            {/* Morning / Afternoon / Evening preset buttons, next to the date
-                so the quick time presets are one tap away. (The fine-tune hour
-                scrubber was removed per feedback — presets only.) */}
-            <TimeRangeQuickPicker />
+            <TimeSlider />
+            {followsMap && !noneHere ? (
+              <View style={styles.areaRow}>
+                <Text style={styles.small}>{t.inThisPart}</Text>
+                <TouchableOpacity
+                  onPress={handleWholeCity}
+                  activeOpacity={0.7}
+                  style={styles.areaLink}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.areaLinkText}>{t.wholeCity}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+            {sunHasSet ? (
+              <View style={styles.greyBanner}>
+                <Text style={styles.greyBannerText}>{t.sunHasSet}</Text>
+                <TouchableOpacity
+                  onPress={handleTomorrow}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.greyBannerBtnText}>{t.seeTomorrow}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
 
             {/* Grey-window banner — honest sad path with a one-tap fix. */}
             {greyBanner != null ? (
@@ -409,10 +539,16 @@ export function TerraceList({ onSelect }: TerraceListProps) {
         }
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>{emptyState.title}</Text>
-            <Text style={styles.emptyBody}>{emptyState.body}</Text>
-            <TouchableOpacity onPress={handleResetFilters} style={styles.emptyButton}>
-              <Text style={styles.emptyButtonText}>{t.clearFiltersButton}</Text>
+            <Text style={styles.emptyTitle}>{noneHere ? t.noneInThisPart : emptyState.title}</Text>
+            <Text style={styles.emptyBody}>{noneHere ? t.noneInThisPartHint : emptyState.body}</Text>
+            <TouchableOpacity
+              onPress={noneHere ? handleWholeCity : handleResetFilters}
+              style={styles.emptyButton}
+              accessibilityRole="button"
+            >
+              <Text style={styles.emptyButtonText}>
+                {noneHere ? t.wholeCity : t.clearFiltersButton}
+              </Text>
             </TouchableOpacity>
           </View>
         }
@@ -481,40 +617,54 @@ const styles = StyleSheet.create({
     backgroundColor: palette.mist,
     marginHorizontal: spacing.lg,
   },
-  rank: {
-    width: 28,
-    fontFamily: fonts.bodyMedium,
-    fontSize: fontSizes.md,
-    color: palette.mistDeep,
-    textAlign: 'right',
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.sm,
+  },
+  sectionTitle: {
+    flexShrink: 1,
+    fontFamily: fonts.bodySemibold,
+    fontSize: fontSizes.lg,
+    color: palette.ink,
+  },
+  areaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+  },
+  areaLink: { minHeight: 44, justifyContent: 'center', paddingLeft: spacing.md },
+  areaLinkText: { fontFamily: fonts.bodySemibold, fontSize: fontSizes.sm, color: palette.cocoa },
+  line: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.md },
+  grow: { flex: 1, minWidth: 0 },
+  startTime: {
+    width: 84,
+    fontFamily: fonts.displayBold,
+    fontSize: fontSizes.xxl,
+    lineHeight: 34,
+    color: palette.ink,
+    fontVariant: ['tabular-nums'],
   },
   rowBody: {
     flex: 1,
     minWidth: 0,
   },
-  name: {
+  name: { fontFamily: fonts.bodySemibold, color: palette.ink },
+  nextName: { fontFamily: fonts.bodySemibold, fontSize: fontSizes.lg, color: palette.ink },
+  where: { fontFamily: fonts.body, fontSize: fontSizes.md, color: palette.inkSoft },
+  small: { fontFamily: fonts.body, fontSize: fontSizes.sm, color: palette.inkSoft },
+  sunLine: {
     fontFamily: fonts.displayBold,
-    fontSize: fontSizes.lg,
+    fontSize: fontSizes.xl,
+    lineHeight: 28,
     color: palette.ink,
   },
-  subtitle: {
-    fontFamily: fonts.body,
-    fontSize: fontSizes.sm,
-    color: palette.inkSoft,
-    marginTop: 2,
-  },
-  scoreChip: {
-    minWidth: 44,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radii.pill,
-    alignItems: 'center',
-  },
-  scoreText: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.md,
-    color: palette.white,
-  },
+  bar: { marginTop: spacing.sm - 2 },
   empty: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.xxl,
@@ -574,7 +724,7 @@ const styles = StyleSheet.create({
   listContentWithBar: {
     paddingBottom: 80,
   },
-  // Checkbox shown in the rank column during shortlist selection mode.
+  // Checkbox shown before the row during shortlist selection mode.
   checkbox: {
     width: 24,
     height: 24,
