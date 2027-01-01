@@ -87,6 +87,7 @@ import {
   palette,
   radii,
   spacing,
+  headline,
 } from '@/src/theme/tokens';
 
 // ─── Feature trigger store ────────────────────────────────────────────────────
@@ -565,8 +566,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   heroTitle: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xxl,
+    ...headline(fontSizes.xl),
     color: palette.ink,
     textAlign: 'center',
     marginBottom: spacing.sm,
@@ -658,7 +658,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   bestValueBadge: {
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
     borderRadius: radii.pill,
     paddingHorizontal: spacing.sm,
     paddingVertical: 2,

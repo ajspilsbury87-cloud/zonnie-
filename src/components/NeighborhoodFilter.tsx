@@ -105,7 +105,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.ink,
   },
   chipActiveAccent: {
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
   },
   chipDimmed: {
     opacity: 0.5,

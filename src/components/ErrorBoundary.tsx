@@ -12,7 +12,7 @@ import { Component, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useStrings } from '@/src/i18n/useStrings';
-import { fonts, fontSizes, palette, radii, spacing } from '@/src/theme/tokens';
+import { fonts, fontSizes, palette, radii, spacing, headline } from '@/src/theme/tokens';
 
 /** Function component for the error fallback so we can use hooks. */
 function ErrorFallback({
@@ -95,8 +95,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.sand,
   },
   title: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xl,
+    ...headline(fontSizes.lg),
     color: palette.ink,
   },
   surface: {

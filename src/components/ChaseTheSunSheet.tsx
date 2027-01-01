@@ -46,6 +46,8 @@ import {
   palette,
   radii,
   spacing,
+  headline,
+  textOn,
 } from '@/src/theme/tokens';
 import { useStrings } from '@/src/i18n/useStrings';
 import type { CrawlStop } from '@/src/engines/crawl';
@@ -71,21 +73,20 @@ const FACING_LABELS: Record<string, string> = {
 /**
  * One colour per stop position in the sun-bar and on the stop badge.
  * Cycles for >3 stops (unlikely but handled gracefully).
- * Warm gradient: burnt (first stop, most urgent) → peach → mustard (later stops).
+ * Ink for the first stop (the one to leave for now), then amber, then pale yellow.
  */
-const STOP_COLORS = [palette.burnt, palette.peach, palette.mustard] as const;
+const STOP_COLORS = [palette.ink, palette.dusk, palette.glow] as const;
 
 function stopColor(index: number): string {
-  return STOP_COLORS[index % STOP_COLORS.length] ?? palette.burnt;
+  return STOP_COLORS[index % STOP_COLORS.length] ?? palette.ink;
 }
 
 /**
  * Text colour that contrasts on a given stop's badge/chip background.
- * Mustard (#F4D58D) is light → needs dark ink; burnt/peach are dark enough
- * for cream. Same contrast rule as SunLegend.textColorForScore.
+ * Cream on ink, ink on the amber and the yellow.
  */
 function textOnStopColor(index: number): string {
-  return stopColor(index) === palette.mustard ? palette.ink : palette.cream;
+  return textOn(stopColor(index));
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -676,8 +677,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   title: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.lg,
+    ...headline(fontSizes.md),
     color: palette.cocoa,
   },
   headerSubtitle: {
@@ -725,7 +725,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   shareButton: {
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
     paddingVertical: spacing.md,
     borderRadius: radii.md,
     alignItems: 'center',

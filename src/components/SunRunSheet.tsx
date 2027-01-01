@@ -43,7 +43,7 @@ import {
   todayAmsterdamDateStr,
 } from '@/src/store/timeStore';
 import { useWeatherStore } from '@/src/store/weatherStore';
-import { fonts, fontSizes, palette, radii, scoreToColor, spacing } from '@/src/theme/tokens';
+import { fonts, fontSizes, palette, radii, scoreToColor, spacing, headline } from '@/src/theme/tokens';
 
 const SLIDER_STEP_MIN = 15;
 
@@ -337,7 +337,7 @@ const styles = StyleSheet.create({
   },
   closeGlyph: { fontSize: 15, color: palette.inkSoft },
   headerCenter: { flex: 1, alignItems: 'center', minWidth: 0 },
-  title: { fontFamily: fonts.displayBold, fontSize: fontSizes.xl, color: palette.ink, letterSpacing: -0.3 },
+  title: { ...headline(fontSizes.lg), color: palette.ink },
   subtitle: { fontFamily: fonts.body, fontSize: fontSizes.xs, color: palette.inkSoft, marginTop: 1 },
   headerRight: { width: 32, alignItems: 'center' },
   runGlyph: { fontSize: 20 },

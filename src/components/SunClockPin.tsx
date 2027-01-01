@@ -12,6 +12,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { PIN_HEIGHT, PIN_WIDTH } from '@/src/engines/pinLayout';
 import { stepTime, type SunOutlook } from '@/src/engines/sunDay';
 import { useStrings } from '@/src/i18n/useStrings';
+import { sunTone, TONE_COLORS } from '@/src/lib/sunTone';
 import { fonts, palette } from '@/src/theme/tokens';
 
 const HEAD = PIN_WIDTH;
@@ -20,9 +21,14 @@ const RING_WIDTH = 5;
 /** Side of the square that, turned 45°, forms the point. */
 const TAIL = 24;
 
-const SUN = { fill: palette.sun, edge: palette.sunEdge, groove: '#D4830F', arc: '#FFF0A8' };
-const PART = { fill: palette.sunPart, edge: '#6E6359', groove: '#E3C36F', arc: palette.sun };
-const LATER = { fill: palette.white, edge: '#6E6359', groove: '#DDD6CC', arc: palette.sun };
+// The pin in the sun takes the tone of the time it has left (sunTone.ts).
+const SUN = {
+  plenty: { ...TONE_COLORS.plenty, groove: '#D97706', arc: palette.glow },
+  hour: { ...TONE_COLORS.hour, groove: '#D4431A', arc: palette.glow },
+  minutes: { ...TONE_COLORS.minutes, groove: '#C21F2A', arc: palette.glow },
+} as const;
+const PART = { fill: palette.sunPart, edge: '#6B6B66', text: palette.ink, groove: '#E5BE5A', arc: palette.sun };
+const LATER = { fill: palette.white, edge: '#6B6B66', text: palette.ink, groove: palette.mist, arc: palette.sun };
 
 const deg = (n: number) => `${n}deg`;
 
@@ -70,7 +76,8 @@ interface SunClockPinProps {
 export const SunClockPin = memo(function SunClockPin({ sun, selected }: SunClockPinProps) {
   const t = useStrings();
   const inSun = sun.now === 'sun';
-  const look = inSun ? SUN : sun.now === 'part' ? PART : LATER;
+  const tone = sunTone(sun);
+  const look = tone ? SUN[tone] : sun.now === 'part' ? PART : LATER;
   const span = inSun ? { from: sun.at, until: sun.until } : sun.next;
   const time = inSun ? stepTime(sun.until) : sun.next ? stepTime(sun.next.from) : '–';
   const edge = { borderColor: selected ? palette.ink : look.edge, borderWidth: selected ? 2.5 : 1 };
@@ -94,10 +101,10 @@ export const SunClockPin = memo(function SunClockPin({ sun, selected }: SunClock
         <View style={[styles.ring, { borderColor: look.groove }]} />
         {span ? <Arc start={start} sweep={sweep} color={look.arc} /> : null}
         <View style={styles.words}>
-          <Text allowFontScaling={false} style={styles.small}>
+          <Text allowFontScaling={false} style={[styles.small, { color: look.text }]}>
             {inSun ? t.pinTo : sun.next ? t.pinFrom : t.pinShade}
           </Text>
-          <Text allowFontScaling={false} style={styles.time}>
+          <Text allowFontScaling={false} style={[styles.time, { color: look.text }]}>
             {time}
           </Text>
         </View>

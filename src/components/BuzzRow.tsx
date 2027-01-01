@@ -93,7 +93,7 @@ const styles = StyleSheet.create({
     color: palette.cocoa,
   },
   button: {
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
     borderRadius: radii.pill,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,

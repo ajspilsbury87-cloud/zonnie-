@@ -26,7 +26,7 @@ import { useLanguageStore } from '@/src/store/languageStore';
 import { useSunLogStore } from '@/src/store/sunLogStore';
 import { useSunStatsStore } from '@/src/store/sunStatsStore';
 import { todayAmsterdamDateStr } from '@/src/store/timeStore';
-import { fonts, fontSizes, palette, radii, spacing } from '@/src/theme/tokens';
+import { fonts, fontSizes, palette, radii, spacing, headline } from '@/src/theme/tokens';
 
 const dayOf = (ts: number) => formatInTimeZone(new Date(ts), AMSTERDAM_TZ, 'yyyy-MM-dd');
 
@@ -176,10 +176,8 @@ const styles = StyleSheet.create({
   background: { backgroundColor: palette.sand, borderRadius: 24 },
   content: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm },
   title: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xl,
+    ...headline(fontSizes.lg),
     color: palette.ink,
-    letterSpacing: -0.3,
     textAlign: 'center',
     marginBottom: spacing.lg,
   },
@@ -197,10 +195,8 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   tileValue: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.display,
+    ...headline(fontSizes.xxl),
     color: palette.burnt,
-    letterSpacing: -0.5,
   },
   tileLabel: {
     fontFamily: fonts.bodySemibold,

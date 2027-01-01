@@ -24,13 +24,14 @@ import { selectedDateStr, useTimeStore } from '@/src/store/timeStore';
 import { useWeatherStore } from '@/src/store/weatherStore';
 import { haptics } from '@/src/lib/haptics';
 import { stepsText, sunLine } from '@/src/lib/sunText';
+import { sunTone, TONE_COLORS } from '@/src/lib/sunTone';
 import { useHint } from '@/src/onboarding/useHint';
 import { useStrings } from '@/src/i18n/useStrings';
 import { useAreaStore } from '@/src/store/areaStore';
 import { useMapAreaStore } from '@/src/store/mapAreaStore';
 import { useSearchStore } from '@/src/store/searchStore';
 import { useSelectionStore } from '@/src/store/selectionStore';
-import { fonts, fontSizes, palette, radii, spacing } from '@/src/theme/tokens';
+import { fonts, fontSizes, palette, radii, spacing, headline } from '@/src/theme/tokens';
 
 // LayoutAnimation needs an explicit opt-in on Android's old architecture;
 // harmless no-op elsewhere.
@@ -79,6 +80,7 @@ const Row = memo(function Row({
     : sun.now === 'sun'
       ? t.timeLeft(stepsText(sun.until - sun.at, t))
       : null;
+  const tone = look === 'next' ? null : sunTone(sun);
   return (
     <TouchableOpacity
       onPress={() => {
@@ -121,13 +123,24 @@ const Row = memo(function Row({
             <Text style={[styles.where, styles.grow]} numberOfLines={1}>
               <Text style={styles.name}>{terrace.name}</Text> · {where}
             </Text>
-            <Text style={styles.small}>{t.scoreShort(Math.round(score * 100))}</Text>
+            {howLong && tone ? (
+              <View style={[styles.toneChip, { backgroundColor: TONE_COLORS[tone].fill }]}>
+                <Text style={[styles.toneChipText, { color: TONE_COLORS[tone].text }]}>{howLong}</Text>
+              </View>
+            ) : howLong ? (
+              <Text style={styles.small}>{howLong}</Text>
+            ) : null}
           </View>
           <View style={styles.line}>
-            <Text style={[styles.sunLine, styles.grow]} numberOfLines={1}>
+            <Text
+              style={[styles.sunLine, styles.grow]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.75}
+            >
               {sunLine(sun, t)}
             </Text>
-            {howLong ? <Text style={styles.small}>{howLong}</Text> : null}
+            <Text style={styles.small}>{t.scoreShort(Math.round(score * 100))}</Text>
           </View>
           <View style={styles.bar}>
             <DayBar day={day} from={range.from} to={range.to} at={sun.at} height={8} />
@@ -644,9 +657,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   startTime: {
     width: 84,
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xxl,
-    lineHeight: 34,
+    ...headline(fontSizes.xl),
     color: palette.ink,
     fontVariant: ['tabular-nums'],
   },
@@ -659,9 +670,7 @@ const styles = StyleSheet.create({
   where: { fontFamily: fonts.body, fontSize: fontSizes.md, color: palette.inkSoft },
   small: { fontFamily: fonts.body, fontSize: fontSizes.sm, color: palette.inkSoft },
   sunLine: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xl,
-    lineHeight: 28,
+    ...headline(fontSizes.md),
     color: palette.ink,
   },
   bar: { marginTop: spacing.sm - 2 },
@@ -671,9 +680,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: spacing.md,
   },
+  toneChip: { paddingHorizontal: spacing.sm, paddingVertical: 3, borderRadius: radii.pill },
+  toneChipText: { fontFamily: fonts.bodySemibold, fontSize: fontSizes.sm },
   emptyTitle: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xl,
+    ...headline(fontSizes.lg),
     color: palette.ink,
   },
   emptyBody: {
@@ -704,7 +714,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     marginRight: spacing.lg,
     marginBottom: spacing.xs,
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
     borderRadius: radii.pill,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
@@ -735,7 +745,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   checkboxChecked: {
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
     borderColor: palette.burnt,
   },
   checkboxTick: {

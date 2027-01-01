@@ -134,11 +134,11 @@ const BAR_COLOR: Record<WeatherBand, string> = {
 // Chip wash — light tints of the same bands. Picker-specific surface colors
 // (not core palette tokens) so the row stays soft against the cream sheet.
 const WASH_COLOR: Record<WeatherBand, string> = {
-  great: '#FDE3B3',
-  good: '#FDEBC8',
-  fair: '#FDF5DC',
-  meh: '#FDF5DC',
-  poor: '#EFECE7',
+  great: '#FFE7B0',
+  good: '#FFEFC9',
+  fair: '#FFF6DE',
+  meh: '#FFF6DE',
+  poor: '#E8E8E4',
 };
 
 export function DatePicker() {
@@ -172,7 +172,7 @@ export function DatePicker() {
         const washBg = band ? WASH_COLOR[band] : palette.sandDeep;
         // Selected day = bold solid fill so it clearly reads as the day you're
         // viewing; unselected days carry their soft weather wash.
-        const chipBg = active ? palette.burnt : washBg;
+        const chipBg = active ? palette.ink : washBg;
         // On the filled selected chip a coloured bar would vanish, so show it
         // in cream — the WeatherStrip just below already details that day.
         const barColor = active
@@ -184,7 +184,7 @@ export function DatePicker() {
         // only when it isn't the selected day — the fill is emphasis enough.
         const isStandout =
           !active && wx != null && wx.peakClear >= STANDOUT_PEAK_CLEAR;
-        const borderColor = isStandout ? palette.terracotta : 'transparent';
+        const borderColor = isStandout ? palette.maui : 'transparent';
         return (
           <TouchableOpacity
             key={d.dateStr}
@@ -241,7 +241,7 @@ const styles = StyleSheet.create({
     color: palette.inkSoft,
     marginTop: 1,
   },
-  // Selected chip uses a solid burnt fill — cream text reads cleanly on it.
+  // Selected chip uses a solid ink fill — cream text reads cleanly on it.
   activeText: {
     color: palette.cream,
   },

@@ -43,6 +43,7 @@ import {
   palette,
   radii,
   spacing,
+  headline,
 } from '@/src/theme/tokens';
 
 export function TerracePeekCard() {
@@ -244,9 +245,7 @@ const styles = StyleSheet.create({
     color: palette.inkSoft,
   },
   headline: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xxl,
-    lineHeight: 34,
+    ...headline(fontSizes.xl),
     color: palette.ink,
     marginTop: 2,
   },

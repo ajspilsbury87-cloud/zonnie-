@@ -75,6 +75,7 @@ import {
   radii,
   scoreToColor,
   spacing,
+  headline,
 } from '@/src/theme/tokens';
 import { useStrings } from '@/src/i18n/useStrings';
 import { useLanguageStore } from '@/src/store/languageStore';
@@ -1475,7 +1476,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   favoriteButtonActive: {
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
   },
   favoriteButtonPressed: {
     opacity: 0.65,
@@ -1490,10 +1491,7 @@ const styles = StyleSheet.create({
   },
   sunBlock: { marginTop: spacing.lg },
   sunLine: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.display,
-    lineHeight: 44,
-    letterSpacing: -0.4,
+    ...headline(26),
     color: palette.ink,
   },
   sunAfter: {
@@ -1593,7 +1591,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.mist,
   },
   infoChipBrand: {
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
   },
   // Match-mode badge: distinct from the cream "verified by Zonnie" brand
   // chip so the user instantly recognises an outdoor-screen venue at a
@@ -1783,7 +1781,7 @@ const styles = StyleSheet.create({
   // have a verified reservationUrl, so it doesn't always compete with the
   // amber Get Directions primary below it.
   actionReserve: {
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
     paddingVertical: spacing.md,
     borderRadius: radii.md,
     alignItems: 'center',
@@ -1902,7 +1900,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     paddingVertical: spacing.md,
     borderRadius: radii.md,
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
     alignItems: 'center',
   },
   crawlButtonText: {

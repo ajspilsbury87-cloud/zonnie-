@@ -99,7 +99,7 @@ export function SunsOutBanner() {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
     borderRadius: radii.lg,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,

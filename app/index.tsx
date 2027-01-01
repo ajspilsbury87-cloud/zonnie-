@@ -237,12 +237,12 @@ const styles = StyleSheet.create({
     // Circular, brand-burnt fill so it reads as a modern floating action
     // button and clearly stands out against the map (was a plain white square).
     borderRadius: radii.pill,
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
     alignItems: 'center',
     justifyContent: 'center',
     // Cream ring separates the burnt disc from busy map tiles beneath.
     borderWidth: 2,
-    borderColor: 'rgba(255, 229, 194, 0.95)',
+    borderColor: 'rgba(255, 241, 204, 0.95)',
     // Elevation lifts the button above map tiles and the MainSheet handle.
     // No zIndex — document order (last rendered sibling) handles layering.
     elevation: 6,

@@ -15,7 +15,7 @@
  * (The Morning/Afternoon/Evening PRESET buttons live in the bottom-sheet
  *  header next to the date; the Time chip here is the precise hour scrubber.)
  *
- * Active style: burnt background + cream text.
+ * Active style: ink background + cream text.
  * Inactive style: white background + ink text + 0.5 px border.
  *
  * The "Areas" modal follows the same transparent-backdrop + tap-to-dismiss
@@ -72,7 +72,7 @@ interface ChipProps {
   label: string;
   active: boolean;
   onPress: () => void;
-  /** Override the active background colour (defaults to burnt). */
+  /** Override the active background colour (defaults to ink). */
   activeBg?: string;
   /** When true, render a ▾ chevron to signal "opens a picker". */
   hasChevron?: boolean;
@@ -87,7 +87,7 @@ function Chip({
   hasChevron,
   accessibilityLabel,
 }: ChipProps) {
-  const bg = active ? (activeBg ?? palette.burnt) : palette.white;
+  const bg = active ? (activeBg ?? palette.ink) : palette.white;
   const textColor = active ? palette.cream : palette.ink;
   return (
     <Pressable
