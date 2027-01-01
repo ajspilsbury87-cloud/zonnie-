@@ -41,9 +41,11 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { CATEGORIES_ORDERED, type VenueCategory } from '@/src/data/categories';
 import { useStrings } from '@/src/i18n/useStrings';
 import { AMSTERDAM_TZ } from '@/src/engines/scoring';
+import { stepTime } from '@/src/engines/sunDay';
+import { useVisitStep } from '@/src/hooks/useTerraceSun';
 import { haptics } from '@/src/lib/haptics';
 import { NeighborhoodFilter } from '@/src/components/NeighborhoodFilter';
-import { TimeRangeFineTune } from '@/src/components/TimeRangeScrubber';
+import { TimeSlider } from '@/src/components/TimeSlider';
 import { useAreaStore } from '@/src/store/areaStore';
 import { useSunLogStore } from '@/src/store/sunLogStore';
 import { todayAmsterdamDateStr, useTimeStore } from '@/src/store/timeStore';
@@ -58,16 +60,11 @@ const HOME_BUTTON_LEFT = spacing.md; // 12 — matches styles.homeButton.left in
 const HOME_BUTTON_SIZE = 44;
 const HOME_BUTTON_GAP = spacing.sm; // 8 — breathing room between button & chips
 
-// Amethyst purple used for the Gem chip active state (matches VenueTypeFilter).
+// Amethyst purple used for the Gem chip active state (the app's one purple).
 const GEM_ACTIVE_BG = '#7B5EA7';
 
 // Chip height — explicit so we can vertically centre against the home button.
 const CHIP_HEIGHT = 32;
-
-// Compact hour label for the Time chip, e.g. 16 → "16".
-function formatHour(h: number): string {
-  return Math.round(h).toString().padStart(2, '0');
-}
 
 // ── Chip sub-component ────────────────────────────────────────────────────
 
@@ -115,7 +112,7 @@ function TimeModal({ visible, onClose }: { visible: boolean; onClose: () => void
       <Pressable style={styles.modalBackdrop} onPress={onClose}>
         {/* Stop propagation so tapping the sheet itself doesn't dismiss it. */}
         <Pressable style={styles.modalSheet} onPress={() => {}}>
-          <TimeRangeFineTune />
+          <TimeSlider />
         </Pressable>
       </Pressable>
     </Modal>
@@ -156,9 +153,7 @@ export function FilterChips() {
   const toggleHiddenGemOnly = useAreaStore((s) => s.toggleHiddenGemOnly);
   const selectedRegions = useAreaStore((s) => s.selectedRegions);
 
-  // Time window — drives the Time chip's label.
-  const fromHour = useTimeStore((s) => s.fromHour);
-  const toHour = useTimeStore((s) => s.toHour);
+  const step = useVisitStep();
 
   // Modal visibility
   const [timeModalVisible, setTimeModalVisible] = useState(false);
@@ -175,7 +170,6 @@ export function FilterChips() {
     haptics.selection();
     // Coffee auto-shift: if user activates Coffee alone (no other category
     // selected) and it's past noon, snap the time window to morning hours —
-    // same behaviour as the old VenueTypeFilter chip in the bottom sheet.
     if (cat === 'coffee') {
       const willBeActive = !selectedCategories.has('coffee');
       const otherSelected = Array.from(selectedCategories).some((c) => c !== 'coffee');
@@ -196,8 +190,7 @@ export function FilterChips() {
   const chipRowTop =
     insets.top + spacing.sm + Math.round((HOME_BUTTON_SIZE - CHIP_HEIGHT) / 2);
 
-  // Time chip label: compact window display, e.g. "16–18".
-  const timeLabel = `${formatHour(fromHour)}–${formatHour(toHour)}`;
+  const timeLabel = stepTime(step);
 
   // Areas chip label: show count of active regions
   const regionCount = selectedRegions.size;
@@ -217,7 +210,7 @@ export function FilterChips() {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Time chip — current window; opens the fine-tune hour scrubber */}
+          {/* Time chip: the moment shown; opens the slider */}
           <Chip
             label={timeLabel}
             active={false}
@@ -281,7 +274,7 @@ export function FilterChips() {
         </ScrollView>
       </View>
 
-      {/* Time popover modal — the fine-tune hour scrubber */}
+      {/* Time popover: the same slider as in the list */}
       <TimeModal
         visible={timeModalVisible}
         onClose={() => setTimeModalVisible(false)}

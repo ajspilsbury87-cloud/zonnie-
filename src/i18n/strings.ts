@@ -71,6 +71,13 @@ export const strings = {
       All: 'Open aan alle kanten',
     },
     terraceSize: { S: 'Klein terras', M: 'Middelgroot terras', L: 'Groot terras' },
+    sunHasSet: 'De zon is onder voor vandaag.',
+    seeTomorrow: 'Bekijk morgen',
+    timeSliderA11y: 'Tijd',
+    inThisPart: 'In dit deel van de kaart',
+    wholeCity: 'Toon heel Amsterdam',
+    noneInThisPart: 'Geen terrassen in dit deel van de kaart',
+    noneInThisPartHint: 'Verschuif de kaart of bekijk de hele stad.',
     addFavourite: 'Bewaar als favoriet',
     removeFavourite: 'Verwijder uit favorieten',
 
@@ -82,7 +89,7 @@ export const strings = {
     filterWhat: 'WAT',
     filterAreas: 'Buurten',
     filterAreasA11y: 'Open buurtfilter',
-    filterTimeA11y: 'Open tijdkiezer',
+    filterTimeA11y: 'Kies een andere tijd',
     filterBar: '🍺 Bar',
     filterRestaurant: '🍽️ Restaurant',
     filterCoffee: '☕ Koffie',
@@ -107,16 +114,13 @@ export const strings = {
     switchToDutch: 'Schakel naar Nederlands',
 
     // Time range scrubber
-    when: 'WANNEER',
     morning: 'Ochtend',
     afternoon: 'Middag',
     evening: 'Avond',
-    exactTimesProLock: '🔒 Exacte tijden instellen — Pro',
     showShadows: '🔆 Schaduwen tonen',
     shadowsOn: '🌑 Schaduwen aan',
     showShadowsA11y: 'Toon gebouwschaduwen op kaart',
     shadowsHideA11y: 'Verberg gebouwschaduwen op kaart',
-    exactTimesA11y: 'Schakel exacte tijden in met Pro',
     shadowZoomHint: 'Zoom in om schaduwen te zien',
 
     // Terrace detail sheet
@@ -536,6 +540,13 @@ export const strings = {
       All: 'Open on all sides',
     },
     terraceSize: { S: 'Small terrace', M: 'Medium terrace', L: 'Large terrace' },
+    sunHasSet: 'The sun has set for today.',
+    seeTomorrow: 'See tomorrow',
+    timeSliderA11y: 'Time',
+    inThisPart: 'In this part of the map',
+    wholeCity: 'Show all of Amsterdam',
+    noneInThisPart: 'No terraces in this part of the map',
+    noneInThisPartHint: 'Move the map, or look at the whole city.',
     addFavourite: 'Add to favourites',
     removeFavourite: 'Remove from favourites',
 
@@ -547,7 +558,7 @@ export const strings = {
     filterWhat: 'WHAT',
     filterAreas: 'Areas',
     filterAreasA11y: 'Open neighbourhood filter',
-    filterTimeA11y: 'Open time range picker',
+    filterTimeA11y: 'Change the time',
     filterBar: '🍺 Bar',
     filterRestaurant: '🍽️ Restaurant',
     filterCoffee: '☕ Coffee',
@@ -572,16 +583,13 @@ export const strings = {
     switchToDutch: 'Switch to Dutch',
 
     // Time range scrubber
-    when: 'WHEN',
     morning: 'Morning',
     afternoon: 'Afternoon',
     evening: 'Evening',
-    exactTimesProLock: '🔒 Set exact hours — Pro',
     showShadows: '🔆 Show shadows',
     shadowsOn: '🌑 Shadows on',
     showShadowsA11y: 'Show building shadows on map',
     shadowsHideA11y: 'Hide building shadows on map',
-    exactTimesA11y: 'Unlock exact times with Pro',
     shadowZoomHint: 'Zoom in to see shadows',
 
     // Terrace detail sheet

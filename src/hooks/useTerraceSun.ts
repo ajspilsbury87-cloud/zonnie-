@@ -8,17 +8,19 @@ import { useWeatherStore } from '@/src/store/weatherStore';
 
 /** The step the app is showing. Moves on by itself as today passes. */
 export function useVisitStep(): number {
-  const dateOffset = useTimeStore((s) => s.dateOffset);
   const fromHour = useTimeStore((s) => s.fromHour);
-  const toHour = useTimeStore((s) => s.toHour);
+  const live = useTimeStore((s) => s.live);
   const [, setTick] = useState(0);
-  const step = visitStep(dateOffset, fromHour, toHour);
+  const step = visitStep(live, fromHour);
   useEffect(() => {
+    if (!live) return;
     const timer = setInterval(() => {
-      if (visitStep(dateOffset, fromHour, toHour) !== step) setTick((n) => n + 1);
+      if (visitStep(live, fromHour) === step) return;
+      useTimeStore.getState().followClock();
+      setTick((n) => n + 1);
     }, 30_000);
     return () => clearInterval(timer);
-  }, [dateOffset, fromHour, toHour, step]);
+  }, [live, fromHour, step]);
   return step;
 }
 

@@ -115,6 +115,7 @@ export function TerraceDetailSheet() {
   }, [selectedId]);
 
   const outlook = useTerraceSun(terrace);
+  const live = useTimeStore((s) => s.live);
 
   // Trigger Places fetch whenever a terrace with a placeId is opened.
   // Previously gated on isPro, but opening hours are now free for all
@@ -679,7 +680,7 @@ export function TerraceDetailSheet() {
               </Pressable>
             </View>
 
-            {outlook ? <SunHeadline outlook={outlook} isToday={dateOffset === 0} t={t} /> : null}
+            {outlook ? <SunHeadline outlook={outlook} isNow={live} t={t} /> : null}
 
             <View style={styles.mainActions}>
               <Pressable
@@ -996,18 +997,18 @@ const TICK_HOURS = 3;
 /** "Sun until 15:15", what follows, and the day it is read from. */
 function SunHeadline({
   outlook,
-  isToday,
+  isNow,
   t,
 }: {
   outlook: NonNullable<ReturnType<typeof useTerraceSun>>;
-  isToday: boolean;
+  isNow: boolean;
   t: Strings;
 }) {
   const { day, sun, range } = outlook;
   const after = sunAfterLine(sun, t);
   const pct = (step: number) => ((step - range.from) / (range.to - range.from)) * 100;
   const mark = pct(sun.at);
-  const markLabel = isToday ? `${t.now}, ${stepTime(sun.at)}` : stepTime(sun.at);
+  const markLabel = isNow ? `${t.now}, ${stepTime(sun.at)}` : stepTime(sun.at);
   const ticks: number[] = [];
   for (let s = range.from; s <= range.to; s += TICK_HOURS * 4) ticks.push(s);
 

@@ -11,11 +11,12 @@ import { DatePicker } from '@/src/components/DatePicker';
 import { DayBar } from '@/src/components/DayBar';
 import { SearchBox } from '@/src/components/SearchBox';
 import { WeatherStrip } from '@/src/components/WeatherStrip';
-import { TimeRangeQuickPicker } from '@/src/components/TimeRangeScrubber';
+import { TimeSlider } from '@/src/components/TimeSlider';
 import { useScoredTerraces, type ScoredTerrace } from '@/src/hooks/useScoredTerraces';
 import { useUserLocation } from '@/src/hooks/useUserLocation';
 import { AMSTERDAM_LAT, AMSTERDAM_LNG, AMSTERDAM_TZ } from '@/src/engines/scoring';
 import { toSections, toSingleList, type ListEntry } from '@/src/engines/listSections';
+import { inMapArea, isWholeCity } from '@/src/engines/mapArea';
 import { isGreyWindow, nextSunnyHour } from '@/src/engines/sadPath';
 import { sunsetHour } from '@/src/engines/solar';
 import { daylightRange, stepTime } from '@/src/engines/sunDay';
@@ -26,6 +27,7 @@ import { stepsText, sunLine } from '@/src/lib/sunText';
 import { useHint } from '@/src/onboarding/useHint';
 import { useStrings } from '@/src/i18n/useStrings';
 import { useAreaStore } from '@/src/store/areaStore';
+import { useMapAreaStore } from '@/src/store/mapAreaStore';
 import { useSearchStore } from '@/src/store/searchStore';
 import { useSelectionStore } from '@/src/store/selectionStore';
 import { fonts, fontSizes, palette, radii, spacing } from '@/src/theme/tokens';
@@ -248,7 +250,16 @@ export function TerraceList({ onSelect }: TerraceListProps) {
   const toHour = useTimeStore((s) => s.toHour);
   const setRange = useTimeStore((s) => s.setRange);
   const weatherByDate = useWeatherStore((s) => s.byDate);
+  // After sunset "now" has nothing to show, so point at tomorrow.
+  const live = useTimeStore((s) => s.live);
+  const setDateOffset = useTimeStore((s) => s.setDateOffset);
+  const sunHasSet = live && ranked[0]?.sun.now === 'down' && ranked[0].sun.next == null;
+  const handleTomorrow = useCallback(() => {
+    haptics.light();
+    setDateOffset(1);
+  }, [setDateOffset]);
   const greyBanner = useMemo(() => {
+    if (sunHasSet) return null;
     // The list isn't in score order, so look for the best score.
     const best = ranked.reduce((m, s) => Math.max(m, s.score), 0);
     if (!isGreyWindow(best, ranked.length)) return null;
@@ -260,14 +271,37 @@ export function TerraceList({ onSelect }: TerraceListProps) {
     return backAt != null
       ? { text: t.greyWindowReturn(backAt), jumpHour: backAt, sunset }
       : { text: t.greyWindowNoMore, jumpHour: null, sunset };
-  }, [ranked, dateOffset, toHour, weatherByDate, t]);
+  }, [ranked, sunHasSet, dateOffset, toHour, weatherByDate, t]);
+
+  // ── The list follows the map ───────────────────────────────────────────
+  // Searching, favourites and the area filter already say where to look, so
+  // they win over the part of the map in view.
+  const area = useMapAreaStore((s) => s.area);
+  const showWholeCity = useMapAreaStore((s) => s.showWholeCity);
+  const hasAreaFilter = useAreaStore((s) => s.selectedRegions.size > 0);
+  const followsMap =
+    area != null &&
+    !isWholeCity(area) &&
+    !favoritesOnly &&
+    !hasAreaFilter &&
+    query.trim().length === 0;
+  const listed = useMemo(
+    () => (followsMap && area ? inMapArea(ranked, area) : ranked),
+    [ranked, area, followsMap],
+  );
+  /** The filters match terraces, just none where the map is. */
+  const noneHere = followsMap && listed.length === 0 && ranked.length > 0;
+  const handleWholeCity = useCallback(() => {
+    haptics.light();
+    showWholeCity();
+  }, [showWholeCity]);
 
   // Same order the hook sorts in: hidden gems, then nearest, then longest sun.
   const byDistance = !hiddenGemOnly && sortByDistance && coord != null;
   const order = hiddenGemOnly ? t.gemsFirst : byDistance ? t.nearestFirst : t.longestFirst;
   const entries = useMemo(
-    () => (hiddenGemOnly || byDistance ? toSingleList(ranked) : toSections(ranked)),
-    [ranked, hiddenGemOnly, byDistance],
+    () => (hiddenGemOnly || byDistance ? toSingleList(listed) : toSections(listed)),
+    [listed, hiddenGemOnly, byDistance],
   );
   const range = useMemo(() => daylightRange(selectedDateStr(dateOffset)), [dateOffset]);
 
@@ -288,12 +322,12 @@ export function TerraceList({ onSelect }: TerraceListProps) {
   // BEFORE the commit, so an effect would be too late. One native-driven
   // animation per order change; nothing runs per-frame on the JS thread.
   const orderSig = useMemo(
-    () => ranked.slice(0, 15).map((s) => s.terrace.id).join(','),
-    [ranked],
+    () => listed.slice(0, 15).map((s) => s.terrace.id).join(','),
+    [listed],
   );
   const prevOrderSigRef = useRef<string | null>(null);
   if (prevOrderSigRef.current !== orderSig) {
-    if (prevOrderSigRef.current != null && ranked.length > 0) {
+    if (prevOrderSigRef.current != null && listed.length > 0) {
       LayoutAnimation.configureNext(
         LayoutAnimation.create(220, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity),
       );
@@ -455,10 +489,33 @@ export function TerraceList({ onSelect }: TerraceListProps) {
                 here with the day + weather, which they belong with. */}
             <DatePicker />
             <WeatherStrip />
-            {/* Morning / Afternoon / Evening preset buttons, next to the date
-                so the quick time presets are one tap away. (The fine-tune hour
-                scrubber was removed per feedback — presets only.) */}
-            <TimeRangeQuickPicker />
+            <TimeSlider />
+            {followsMap && !noneHere ? (
+              <View style={styles.areaRow}>
+                <Text style={styles.small}>{t.inThisPart}</Text>
+                <TouchableOpacity
+                  onPress={handleWholeCity}
+                  activeOpacity={0.7}
+                  style={styles.areaLink}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.areaLinkText}>{t.wholeCity}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+
+            {sunHasSet ? (
+              <View style={styles.greyBanner}>
+                <Text style={styles.greyBannerText}>{t.sunHasSet}</Text>
+                <TouchableOpacity
+                  onPress={handleTomorrow}
+                  activeOpacity={0.7}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.greyBannerBtnText}>{t.seeTomorrow}</Text>
+                </TouchableOpacity>
+              </View>
+            ) : null}
 
             {/* Grey-window banner — honest sad path with a one-tap fix. */}
             {greyBanner != null ? (
@@ -482,10 +539,16 @@ export function TerraceList({ onSelect }: TerraceListProps) {
         }
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>{emptyState.title}</Text>
-            <Text style={styles.emptyBody}>{emptyState.body}</Text>
-            <TouchableOpacity onPress={handleResetFilters} style={styles.emptyButton}>
-              <Text style={styles.emptyButtonText}>{t.clearFiltersButton}</Text>
+            <Text style={styles.emptyTitle}>{noneHere ? t.noneInThisPart : emptyState.title}</Text>
+            <Text style={styles.emptyBody}>{noneHere ? t.noneInThisPartHint : emptyState.body}</Text>
+            <TouchableOpacity
+              onPress={noneHere ? handleWholeCity : handleResetFilters}
+              style={styles.emptyButton}
+              accessibilityRole="button"
+            >
+              <Text style={styles.emptyButtonText}>
+                {noneHere ? t.wholeCity : t.clearFiltersButton}
+              </Text>
             </TouchableOpacity>
           </View>
         }
@@ -569,6 +632,14 @@ const styles = StyleSheet.create({
     fontSize: fontSizes.lg,
     color: palette.ink,
   },
+  areaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: spacing.lg,
+  },
+  areaLink: { minHeight: 44, justifyContent: 'center', paddingLeft: spacing.md },
+  areaLinkText: { fontFamily: fonts.bodySemibold, fontSize: fontSizes.sm, color: palette.cocoa },
   line: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.md },
   grow: { flex: 1, minWidth: 0 },
   startTime: {

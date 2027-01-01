@@ -16,6 +16,7 @@ import { centroidForRegion, regionForCoordinate } from '@/src/data/regionFromCoo
 import { isWorldCupLive } from '@/src/data/worldcup';
 import { isWorldPrideLive, PARADE_ROUTE_SEGMENTS, PRIDE_TOILETS, prideEventsForDate } from '@/src/data/pride';
 import type { Region } from '@/src/data/regions';
+import { isWholeCity, MAP_CLEAR_SHARE } from '@/src/engines/mapArea';
 import { choosePins, PIN_HEIGHT } from '@/src/engines/pinLayout';
 import { thinPins } from '@/src/engines/pinThinning';
 import { useScoredTerraces, type ScoredTerrace } from '@/src/hooks/useScoredTerraces';
@@ -26,15 +27,11 @@ import { HintBubble } from '@/src/onboarding/HintBubble';
 import { useHint } from '@/src/onboarding/useHint';
 import { useStrings } from '@/src/i18n/useStrings';
 import { useAreaStore } from '@/src/store/areaStore';
+import { useMapAreaStore } from '@/src/store/mapAreaStore';
 import { useSearchStore } from '@/src/store/searchStore';
 import { useSelectionStore } from '@/src/store/selectionStore';
 import { todayAmsterdamDateStr } from '@/src/store/timeStore';
 import { fonts, fontSizes, palette, radii, spacing } from '@/src/theme/tokens';
-
-// Above this latitude delta (~5km vertical span), the map view spans
-// more than one region so showing a specific region label would lie.
-// Pill falls back to "Amsterdam" in that case.
-const REGION_PILL_ZOOM_THRESHOLD = 0.04;
 
 const AMSTERDAM_REGION: MapRegion = {
   latitude: 52.3676,
@@ -47,9 +44,6 @@ const AMSTERDAM_REGION: MapRegion = {
  *  Small fraction of a lat/lng degree — keeps pins at the visible edge
  *  from popping in/out as the user pans by a few pixels. */
 const VIEWPORT_MARGIN = 0.003;
-
-/** Share of the screen above the bottom sheet at its usual height. */
-const MAP_CLEAR_SHARE = 0.4;
 
 /** Zoom used when recentering on the user (≈2km radius). */
 const RECENTER_ZOOM_DELTA = 0.02;
@@ -266,13 +260,22 @@ export function ZonnieMap({ onSelect }: ZonnieMapProps) {
 
   const handleRegionChangeComplete = useCallback((region: MapRegion) => {
     setMapRegion(region);
-    if (region.latitudeDelta > REGION_PILL_ZOOM_THRESHOLD) {
+    // The list follows the map.
+    useMapAreaStore.getState().setArea(region);
+    // Zoomed out, the view spans more than one region, so naming one would
+    // be wrong; the pill falls back to "Amsterdam".
+    if (isWholeCity(region)) {
       setVisibleRegion(null);
       return;
     }
     const r = regionForCoordinate(region.latitude, region.longitude);
     setVisibleRegion((prev) => (prev === r ? prev : r));
   }, []);
+
+  const wholeCityRequests = useMapAreaStore((s) => s.wholeCityRequests);
+  useEffect(() => {
+    if (wholeCityRequests > 0) mapRef.current?.animateToRegion(AMSTERDAM_REGION, 500);
+  }, [wholeCityRequests]);
 
   // First-run hint pointing users at the primary interaction.
   // Auto-dismisses after 10s or on first pin tap below.

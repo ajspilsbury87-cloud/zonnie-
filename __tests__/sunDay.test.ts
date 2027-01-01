@@ -20,7 +20,7 @@ import {
   withForecast,
 } from '@/src/engines/sunDay';
 import type { Weather } from '@/src/engines/types';
-import { visitStep } from '@/src/store/timeStore';
+import { useTimeStore, visitStep } from '@/src/store/timeStore';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({}));
 
@@ -149,14 +149,51 @@ test('day bar covers whole hours of daylight and adds up', () => {
   expect(parts.map((p) => p.kind)).toEqual(['shade', 'sun', 'part', 'shade', 'sun', 'shade']);
 });
 
-describe('visitStep', () => {
-  test('today: now while the window runs, else its start', () => {
-    expect(visitStep(0, 13, 15, 14.6)).toBe(at(14, 30));
-    expect(visitStep(0, 13, 15, 15.9)).toBe(at(15, 45));
-    expect(visitStep(0, 18, 21, 14.6)).toBe(at(18));
-    expect(visitStep(0, 9, 11, 14.6)).toBe(at(9));
+describe('the moment shown', () => {
+  const store = () => useTimeStore.getState();
+  const clock = (time: string) => jest.setSystemTime(new Date(`2027-06-19T${time}:00+02:00`));
+  const step = () => visitStep(store().live, store().fromHour);
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    clock('13:40');
+    store().resetToNow();
   });
-  test('another day: the start of the window', () => {
-    expect(visitStep(2, 13, 17, 14.6)).toBe(at(13));
+  afterEach(() => jest.useRealTimers());
+
+  test('follows the clock until another time is picked', () => {
+    expect(step()).toBe(at(13, 30));
+    clock('14:20');
+    store().followClock();
+    expect(store()).toMatchObject({ live: true, fromHour: 14, toHour: 16 });
+    expect(step()).toBe(at(14, 15));
+  });
+
+  test('a picked hour stays put, also one that has passed or is under way', () => {
+    store().setRange(12, 14); // the window includes 13:40, but 12:00 was asked for
+    expect(store().live).toBe(false);
+    expect(step()).toBe(at(12));
+    clock('15:00');
+    store().followClock();
+    expect(step()).toBe(at(12));
+  });
+
+  test('picking the current hour, or Now, goes back to following', () => {
+    store().setRange(18, 20);
+    store().setRange(13, 15);
+    expect(store().live).toBe(true);
+    store().setRange(18, 20);
+    store().resetToNow();
+    expect(step()).toBe(at(13, 30));
+  });
+
+  test('another day starts at its afternoon, and is never now', () => {
+    store().setDateOffset(2);
+    expect(store().live).toBe(false);
+    expect(step()).toBe(at(13));
+    store().setRange(13, 15);
+    expect(store().live).toBe(false);
+    store().setDateOffset(0);
+    expect(store().live).toBe(true);
   });
 });

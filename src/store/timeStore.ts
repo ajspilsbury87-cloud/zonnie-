@@ -23,6 +23,11 @@ interface TimeState {
   /** Visit window — end of the range (integer 0–23). */
   toHour: number;
   /**
+   * True while today's window simply means "now": nobody picked another time.
+   * The window then moves along with the clock (`followClock`).
+   */
+  live: boolean;
+  /**
    * Weather profile — UI-hidden, used as a synthetic FALLBACK only when real
    * forecast data hasn't loaded yet (or fails to load). Real forecast data
    * comes from `weatherStore` and overrides this when present.
@@ -33,6 +38,8 @@ interface TimeState {
   setToHour: (h: number) => void;
   setRange: (from: number, to: number) => void;
   resetToNow: () => void;
+  /** Move a live window on to the current hour. Call every now and then. */
+  followClock: () => void;
 }
 
 export function nowAmsterdamHour(): number {
@@ -101,16 +108,14 @@ function defaultRangeForDate(dateOffset: number): { fromHour: number; toHour: nu
 
 /**
  * The moment the map and list describe, in 15-minute steps (see sunDay.ts):
- * now while today's visit window is running, otherwise the window's start.
+ * the clock while `live`, otherwise the chosen hour.
  */
 export function visitStep(
-  dateOffset: number,
+  live: boolean,
   fromHour: number,
-  toHour: number,
   nowHour: number = nowAmsterdamHourFloat(),
 ): number {
-  const running = dateOffset === 0 && nowHour >= fromHour && nowHour < toHour + 1;
-  return Math.floor((running ? nowHour : fromHour) * 4);
+  return Math.floor((live ? nowHour : fromHour) * 4);
 }
 
 function initialFromTo(): { fromHour: number; toHour: number } {
@@ -132,12 +137,13 @@ function clampOffset(o: number): number {
 export const useTimeStore = create<TimeState>((set, get) => ({
   dateOffset: 0,
   ...initialFromTo(),
+  live: true,
   weatherProfile: 'sunny',
   setDateOffset: (offset) => {
     const clamped = clampOffset(offset);
     // Reset the visit window whenever the date changes so users don't
     // land on tomorrow with tonight's 21:00–21:00 range still set.
-    set({ dateOffset: clamped, ...defaultRangeForDate(clamped) });
+    set({ dateOffset: clamped, ...defaultRangeForDate(clamped), live: clamped === 0 });
   },
   setFromHour: (h) => {
     // Clamp From to <= current To, but never PUSH To. Reason: the iOS
@@ -161,10 +167,22 @@ export const useTimeStore = create<TimeState>((set, get) => ({
   setRange: (from, to) => {
     const f = clampHour(from);
     const t = clampHour(to);
-    set({ fromHour: Math.min(f, t), toHour: Math.max(f, t) });
+    const start = Math.min(f, t);
+    set({
+      fromHour: start,
+      toHour: Math.max(f, t),
+      // Picking the current hour means now.
+      live: get().dateOffset === 0 && start === nowAmsterdamHour(),
+    });
   },
   resetToNow: () => {
-    set({ dateOffset: 0, ...initialFromTo() });
+    set({ dateOffset: 0, ...initialFromTo(), live: true });
+  },
+  followClock: () => {
+    const { live, dateOffset, fromHour, toHour } = get();
+    if (!live || dateOffset !== 0) return;
+    const next = initialFromTo();
+    if (next.fromHour !== fromHour || next.toHour !== toHour) set(next);
   },
 }));
 
