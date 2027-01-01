@@ -18,19 +18,20 @@
 import { forwardRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { fonts, fontSizes, palette, radii, spacing } from '@/src/theme/tokens';
+import { Wordmark } from '@/src/components/Wordmark';
+import { fonts, fontSizes, palette, radii, spacing, headline, textOn } from '@/src/theme/tokens';
 import type { CrawlPlan } from '@/src/engines/crawl';
 
 /** Fixed logical card size (9:16). Captured at higher pixel density for stories. */
 export const CARD_W = 340;
 export const CARD_H = 604;
 
-const STOP_COLORS = [palette.burnt, palette.peach, palette.mustard] as const;
+const STOP_COLORS = [palette.ink, palette.dusk, palette.glow] as const;
 function stopColor(i: number): string {
-  return STOP_COLORS[i % STOP_COLORS.length] ?? palette.burnt;
+  return STOP_COLORS[i % STOP_COLORS.length] ?? palette.ink;
 }
 function textOnStop(i: number): string {
-  return stopColor(i) === palette.mustard ? palette.ink : palette.cream;
+  return textOn(stopColor(i));
 }
 
 /**
@@ -49,7 +50,7 @@ export const SunRouteCard = forwardRef<View, { plan: CrawlPlan }>(function SunRo
     <View ref={ref} collapsable={false} style={styles.card}>
       {/* Brand row */}
       <View style={styles.brandRow}>
-        <Text style={styles.wordmark}>ZONNIE</Text>
+        <Wordmark size={18} />
         <Text style={styles.sun}>☀️</Text>
       </View>
 
@@ -111,16 +112,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  wordmark: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.md,
-    letterSpacing: 2,
-    color: palette.burnt,
-  },
   sun: { fontSize: fontSizes.lg },
   title: {
-    fontFamily: fonts.displayBold,
-    fontSize: 34,
+    ...headline(26),
     color: palette.cocoa,
     marginTop: spacing.lg,
   },

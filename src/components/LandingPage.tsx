@@ -65,7 +65,8 @@ import { useSunLogStore } from '@/src/store/sunLogStore';
 import { useSunStatsStore } from '@/src/store/sunStatsStore';
 import { isPastSunsetAmsterdam, selectedDateStr, todayAmsterdamDateStr } from '@/src/store/timeStore';
 import { useWeatherStore } from '@/src/store/weatherStore';
-import { fonts, fontSizes, palette, radii, scoreToColor, spacing } from '@/src/theme/tokens';
+import { Wordmark } from '@/src/components/Wordmark';
+import { fonts, fontSizes, palette, radii, scoreToColor, spacing, headline } from '@/src/theme/tokens';
 import type { Terrace } from '@/src/engines/types';
 
 // Brand mark on the landing — the real Zonnie app-icon artwork (the sunset),
@@ -398,7 +399,9 @@ export function LandingPage() {
               accessibilityIgnoresInvertColors
             />
           </Animated.View>
-          <Animated.Text style={[styles.title, titleStyle]}>Zonnie</Animated.Text>
+          <Animated.View style={[styles.title, titleStyle]}>
+            <Wordmark size={34} />
+          </Animated.View>
           <Animated.Text style={[styles.tagline, taglineStyle]}>
             {t.tagline}
           </Animated.Text>
@@ -755,9 +758,9 @@ const styles = StyleSheet.create({
   brandIconWrap: {
     borderRadius: BRAND_ICON_SIZE * 0.2,
     // Soft shadow lifts the mark off the sand background.
-    shadowColor: palette.cocoa,
+    shadowColor: palette.ink,
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.22,
+    shadowOpacity: 0.16,
     shadowRadius: 14,
     elevation: 6,
   },
@@ -766,13 +769,7 @@ const styles = StyleSheet.create({
     height: BRAND_ICON_SIZE,
     borderRadius: BRAND_ICON_SIZE * 0.2,
   },
-  title: {
-    marginTop: 16,
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xxl,
-    color: palette.ink,
-    letterSpacing: -0.5,
-  },
+  title: { marginTop: 18 },
   tagline: {
     marginTop: 2,
     fontFamily: fonts.body,
@@ -878,7 +875,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 3,
     borderRadius: radii.pill,
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
   },
   featuredLabelText: {
     fontFamily: fonts.bodySemibold,
@@ -947,7 +944,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 1,
     borderRadius: radii.pill,
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
   },
   featuredBadgeText: {
     fontFamily: fonts.bodySemibold,
@@ -1023,7 +1020,7 @@ const styles = StyleSheet.create({
 
   // Warm terracotta/burnt spotlight card.
   wcCard: {
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
     borderRadius: radii.lg,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.md,
@@ -1048,7 +1045,7 @@ const styles = StyleSheet.create({
   wcCardBody: {
     fontFamily: fonts.body,
     fontSize: fontSizes.sm,
-    color: 'rgba(255,229,194,0.85)',
+    color: 'rgba(255,241,204,0.85)',
     marginBottom: spacing.sm,
   },
   wcCardCta: {
@@ -1085,7 +1082,7 @@ const styles = StyleSheet.create({
   // ── Language chooser modal ─────────────────────────────────────────
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(42, 31, 21, 0.45)',
+    backgroundColor: 'rgba(17, 17, 17, 0.45)',
     alignItems: 'center',
     justifyContent: 'flex-end',
   },
@@ -1099,12 +1096,10 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xxl,
   },
   modalTitle: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xl,
+    ...headline(fontSizes.lg),
     color: palette.ink,
     textAlign: 'center',
     marginBottom: spacing.lg,
-    letterSpacing: -0.3,
   },
   langPickerRow: {
     flexDirection: 'row',

@@ -23,7 +23,7 @@ import { haptics } from '@/src/lib/haptics';
 import { useAreaStore } from '@/src/store/areaStore';
 import { useLandingStore } from '@/src/store/landingStore';
 import { useTimeStore } from '@/src/store/timeStore';
-import { fonts, fontSizes, palette, radii, spacing } from '@/src/theme/tokens';
+import { fonts, fontSizes, palette, radii, spacing, textOn } from '@/src/theme/tokens';
 import {
   GUIDE_DEFINITIONS,
   type GuideDefinition,
@@ -101,7 +101,7 @@ function GuideCard({ label, a11yLabel, bgColor, onPress }: GuideCardProps) {
       accessibilityRole="button"
       accessibilityLabel={a11yLabel}
     >
-      <Text style={styles.cardLabel} numberOfLines={2}>
+      <Text style={[styles.cardLabel, { color: textOn(bgColor) }]} numberOfLines={2}>
         {label}
       </Text>
     </Pressable>

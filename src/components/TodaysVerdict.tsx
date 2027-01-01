@@ -44,7 +44,7 @@ import { useSelectionStore } from '@/src/store/selectionStore';
 import { useFavoritesStore } from '@/src/store/favoritesStore';
 import { isPastSunsetAmsterdam, nowAmsterdamHourFloat, selectedDateStr, todayAmsterdamDateStr } from '@/src/store/timeStore';
 import { useWeatherStore } from '@/src/store/weatherStore';
-import { fonts, fontSizes, palette, radii, scoreToColor, spacing } from '@/src/theme/tokens';
+import { fonts, fontSizes, palette, radii, scoreToColor, spacing, headline } from '@/src/theme/tokens';
 import type { Terrace } from '@/src/engines/types';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -357,10 +357,8 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   headline: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.lg,
+    ...headline(14),
     color: palette.ink,
-    letterSpacing: -0.3,
     marginBottom: 2,
   },
   statLine: {

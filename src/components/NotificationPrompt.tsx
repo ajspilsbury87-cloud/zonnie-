@@ -29,6 +29,7 @@ import {
   palette,
   radii,
   spacing,
+  headline,
 } from '@/src/theme/tokens';
 
 interface NotificationPromptProps {
@@ -89,7 +90,7 @@ export function NotificationPrompt({ onDismiss }: NotificationPromptProps) {
 const styles = StyleSheet.create({
   scrim: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(42, 31, 21, 0.45)', // ink @ 45%
+    backgroundColor: 'rgba(17, 17, 17, 0.45)', // ink @ 45%
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.xl,
@@ -114,8 +115,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   title: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xl,
+    ...headline(fontSizes.lg),
     color: palette.ink,
     textAlign: 'center',
     marginBottom: spacing.sm,

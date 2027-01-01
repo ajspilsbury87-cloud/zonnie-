@@ -149,7 +149,7 @@ const config: ExpoConfig = {
   android: {
     package: BUNDLE_ID,
     adaptiveIcon: {
-      backgroundColor: '#FFF8F0',
+      backgroundColor: '#F3F3F0',
       foregroundImage: './assets/images/android-icon-foreground.png',
       backgroundImage: './assets/images/android-icon-background.png',
       monochromeImage: './assets/images/android-icon-monochrome.png',
@@ -195,9 +195,9 @@ const config: ExpoConfig = {
         image: './assets/images/splash-icon.png',
         imageWidth: 200,
         resizeMode: 'contain',
-        backgroundColor: '#FFF8F0',
+        backgroundColor: '#F3F3F0',
         dark: {
-          backgroundColor: '#0F1729',
+          backgroundColor: '#1A0D0A',
         },
       },
     ],

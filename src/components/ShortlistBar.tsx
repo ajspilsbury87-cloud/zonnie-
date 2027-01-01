@@ -141,7 +141,7 @@ const styles = StyleSheet.create({
   },
   share: {
     flex: 1,
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
     borderRadius: radii.md,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,

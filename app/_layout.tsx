@@ -5,15 +5,12 @@ import { useFonts } from 'expo-font';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import {
-  Fraunces_500Medium,
-  Fraunces_500Medium_Italic,
-  Fraunces_700Bold,
-} from '@expo-google-fonts/fraunces';
-import {
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-} from '@expo-google-fonts/inter';
+  Archivo_400Regular,
+  Archivo_500Medium,
+  Archivo_500Medium_Italic,
+  Archivo_600SemiBold,
+  Archivo_800ExtraBold,
+} from '@expo-google-fonts/archivo';
 import { useCallback, useEffect, useState } from 'react';
 import * as Updates from 'expo-updates';
 
@@ -35,12 +32,14 @@ SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
-    Fraunces_500Medium,
-    Fraunces_500Medium_Italic,
-    Fraunces_700Bold,
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
+    Archivo_400Regular,
+    Archivo_500Medium,
+    Archivo_500Medium_Italic,
+    Archivo_600SemiBold,
+    Archivo_800ExtraBold,
+    // Archivo at its widest and heaviest, cut from the variable font: the
+    // package above only ships the normal width.
+    ArchivoExpanded_900Black: require('../assets/fonts/ArchivoExpanded-Black.ttf'),
   });
 
   const hydrateFavorites = useFavoritesStore((s) => s.hydrate);

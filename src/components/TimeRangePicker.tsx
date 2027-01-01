@@ -15,7 +15,7 @@ import { TouchableOpacity } from 'react-native-gesture-handler';
 
 import { useStrings } from '@/src/i18n/useStrings';
 import { useTimeStore } from '@/src/store/timeStore';
-import { fonts, fontSizes, palette, radii, spacing } from '@/src/theme/tokens';
+import { fonts, fontSizes, palette, radii, spacing, headline } from '@/src/theme/tokens';
 
 const HOURS = Array.from({ length: 24 }, (_, i) => i);
 const CHIP_WIDTH = 52;
@@ -127,8 +127,7 @@ const styles = StyleSheet.create({
     color: palette.inkSoft,
   },
   titleStrong: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.lg,
+    ...headline(fontSizes.md),
     color: palette.ink,
   },
   nowButton: {
@@ -163,7 +162,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   chipInRange: {
-    backgroundColor: '#FFE5C4',
+    backgroundColor: palette.cream,
   },
   chipSelected: {
     backgroundColor: palette.amber,
@@ -177,7 +176,7 @@ const styles = StyleSheet.create({
     color: palette.amberDeep,
   },
   chipLabelSelected: {
-    color: palette.white,
+    color: palette.ink,
     fontFamily: fonts.bodySemibold,
   },
 });

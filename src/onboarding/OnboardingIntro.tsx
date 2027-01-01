@@ -31,7 +31,7 @@ import { haptics } from '@/src/lib/haptics';
 import { useStrings } from '@/src/i18n/useStrings';
 import { useLanguageStore } from '@/src/store/languageStore';
 import { markIntroSeen } from '@/src/onboarding/state';
-import { fonts, fontSizes, palette, radii, spacing } from '@/src/theme/tokens';
+import { fonts, fontSizes, palette, radii, spacing, headline } from '@/src/theme/tokens';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
@@ -242,12 +242,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xxl,
   },
   langPickerHeadline: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xxl,
+    ...headline(fontSizes.xl),
     color: palette.ink,
     textAlign: 'center',
     marginBottom: spacing.xxl,
-    lineHeight: fontSizes.xxl * 1.3,
   },
   langPickerRow: {
     flexDirection: 'row',
@@ -307,12 +305,9 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xl,
   },
   headline: {
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.display,
+    ...headline(fontSizes.xxl),
     color: palette.ink,
     textAlign: 'center',
-    letterSpacing: -0.8,
-    lineHeight: fontSizes.display * 1.1,
     marginBottom: spacing.md,
   },
   subhead: {
@@ -335,7 +330,7 @@ const styles = StyleSheet.create({
     backgroundColor: palette.mistDeep,
   },
   dotActive: {
-    backgroundColor: palette.burnt,
+    backgroundColor: palette.ink,
     width: 24,
   },
   cta: {

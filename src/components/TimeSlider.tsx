@@ -15,7 +15,7 @@ import { useVisitStep } from '@/src/hooks/useTerraceSun';
 import { useStrings } from '@/src/i18n/useStrings';
 import { haptics } from '@/src/lib/haptics';
 import { selectedDateStr, useTimeStore } from '@/src/store/timeStore';
-import { fonts, fontSizes, palette, radii, spacing } from '@/src/theme/tokens';
+import { fonts, fontSizes, palette, radii, spacing, headline } from '@/src/theme/tokens';
 
 /** Hours after the chosen one that the score and weather strip look at. */
 const WINDOW_HOURS = 2;
@@ -114,9 +114,7 @@ const styles = StyleSheet.create({
   },
   time: {
     minWidth: 82,
-    fontFamily: fonts.displayBold,
-    fontSize: fontSizes.xxl,
-    lineHeight: 34,
+    ...headline(fontSizes.xl),
     color: palette.ink,
     fontVariant: ['tabular-nums'],
   },

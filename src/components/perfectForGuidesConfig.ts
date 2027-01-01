@@ -83,7 +83,7 @@ export const GUIDE_DEFINITIONS: readonly GuideDefinition[] = [
     key: 'sunny-now',
     labelKey: 'perfectForNow',
     a11yKey: 'perfectForNowA11y',
-    bgColor: palette.burnt,
+    bgColor: palette.ink,
     buildAction: ({ timeStore }) => () => {
       timeStore.getState().resetToNow();
     },
@@ -128,7 +128,7 @@ export const GUIDE_DEFINITIONS: readonly GuideDefinition[] = [
     key: 'big-screen',
     labelKey: 'perfectForBigScreen',
     a11yKey: 'perfectForBigScreenA11y',
-    bgColor: palette.terracotta,
+    bgColor: palette.lastLight,
     buildAction: ({ areaStore }) => () => {
       areaStore.getState().setMatchModeOnly(true);
     },
