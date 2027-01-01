@@ -1,6 +1,10 @@
 /**
- * A terrace's day as one bar: gold where the tables have sun, pale gold for
- * part shade, grey for shade, and a dark mark at the moment being looked at.
+ * A terrace's day as one bar: amber where the tables have sun, pale yellow for
+ * part shade, grey for shade, and a mark at the moment being looked at.
+ *
+ * On a thin bar the mark is a pin: a dot above the bar on a stem through it,
+ * like the thumb of the time slider. A dash inside a bar 8 points high was
+ * too easy to miss. A tall bar keeps the plain line; it has a label under it.
  */
 import { memo } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -20,9 +24,14 @@ interface DayBarProps {
   at: number;
   height: number;
   radius?: number;
+  /** Mark the moment with a pin above the bar. Default: on bars up to 12 high. */
+  pin?: boolean;
 }
 
-export const DayBar = memo(function DayBar({ day, from, to, at, height, radius }: DayBarProps) {
+/** Width of the pin's head; it stands this far above the bar, plus a gap. */
+const PIN = 8;
+
+export const DayBar = memo(function DayBar({ day, from, to, at, height, radius, pin }: DayBarProps) {
   const t = useStrings();
   const stretches = dayStretches(day, from, to);
   let step = from;
@@ -32,18 +41,28 @@ export const DayBar = memo(function DayBar({ day, from, to, at, height, radius }
     step += s.steps;
   }
   const mark = ((at - from) / (to - from)) * 100;
+  const marked = mark >= 0 && mark <= 100;
+  const pinned = pin ?? height <= 12;
 
   return (
     <View
       accessible
       accessibilityRole="image"
       accessibilityLabel={sunny.length > 0 ? t.dayBarA11y(sunny.join(', ')) : t.dayBarNoneA11y}
-      style={[styles.bar, { height, borderRadius: radius ?? height / 2 }]}
+      style={pinned ? styles.roomForPin : undefined}
     >
-      {stretches.map((s, i) => (
-        <View key={i} style={{ flex: s.steps, backgroundColor: COLORS[s.kind] }} />
-      ))}
-      {mark >= 0 && mark <= 100 ? <View style={[styles.mark, { left: `${mark}%` }]} /> : null}
+      <View style={[styles.bar, { height, borderRadius: radius ?? height / 2 }]}>
+        {stretches.map((s, i) => (
+          <View key={i} style={{ flex: s.steps, backgroundColor: COLORS[s.kind] }} />
+        ))}
+        {marked && !pinned ? <View style={[styles.mark, { left: `${mark}%` }]} /> : null}
+      </View>
+      {marked && pinned ? (
+        <View pointerEvents="none" style={[styles.pin, { left: `${mark}%` }]}>
+          <View style={styles.pinHead} />
+          <View style={styles.pinStem} />
+        </View>
+      ) : null}
     </View>
   );
 });
@@ -62,4 +81,16 @@ const styles = StyleSheet.create({
     marginLeft: -1.5,
     backgroundColor: palette.ink,
   },
+  roomForPin: { paddingTop: PIN + 1 },
+  // Outside the bar, which clips its own corners.
+  pin: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    width: PIN,
+    marginLeft: -PIN / 2,
+    alignItems: 'center',
+  },
+  pinHead: { width: PIN, height: PIN, borderRadius: PIN / 2, backgroundColor: palette.ink },
+  pinStem: { flex: 1, width: 2.5, marginTop: -1, backgroundColor: palette.ink },
 });

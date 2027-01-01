@@ -673,7 +673,8 @@ const styles = StyleSheet.create({
     ...headline(fontSizes.md),
     color: palette.ink,
   },
-  bar: { marginTop: spacing.sm - 2 },
+  // The bar brings its own room for the pin above it.
+  bar: { marginTop: 1 },
   empty: {
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.xxl,
